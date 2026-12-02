@@ -8,8 +8,11 @@ import abc
 import argparse
 import codecs
 from collections import deque
+import contextlib
 from dataclasses import dataclass, field
+import math
 import os
+from pathlib import Path
 import pty
 import re
 import select
@@ -28,7 +31,7 @@ from lib.sched import inherited_scheduling
 from lib.smu import RyzenSmuMonitor
 from lib.ui import strip_ansi
 
-REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO_ROOT = str(Path(__file__).resolve().parent.parent)
 
 POLL_INTERVAL_S = 0.1
 STOP_TIMEOUT_S = 5.0
@@ -80,10 +83,10 @@ class OutputParser(abc.ABC):
     def feed(self, line: str) -> None:
         """Parses one cleaned output line."""
 
-    def poll(self) -> None:
+    def poll(self) -> None:  # noqa: B027
         """Hook for reading side channels (e.g. result files); called on every supervision tick and after exit."""
 
-    def close(self) -> None:
+    def close(self) -> None:  # noqa: B027
         """Releases resources held by the parser."""
 
     def add_error(self, message: str) -> None:
@@ -133,17 +136,13 @@ class _ProcessOutput:
         return parts
 
     def close(self) -> None:
-        try:
+        with contextlib.suppress(OSError):
             os.close(self.fd)
-        except OSError:
-            pass
 
 
 def _signal_group(proc: subprocess.Popen, sig: int) -> None:
-    try:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(proc.pid, sig)
-    except (ProcessLookupError, PermissionError):
-        pass
 
 
 def parse_duration(value: str) -> float:
@@ -156,7 +155,7 @@ def parse_duration(value: str) -> float:
         seconds = float(number) * multipliers[unit]
     except ValueError as exc:
         raise ValueError(f"Invalid duration: '{value}' (expected e.g. '90', '90s', '2m', '1h')") from exc
-    if seconds <= 0:
+    if not math.isfinite(seconds) or seconds <= 0:
         raise ValueError(f"Duration must be positive: '{value}'")
     return seconds
 
@@ -268,6 +267,7 @@ class StressRunner(abc.ABC):
 
         proc = subprocess.Popen(cmd, cwd=work_dir, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, process_group=0)
+        assert proc.stdout is not None
         return proc, _ProcessOutput(os.dup(proc.stdout.fileno()))
 
     def _supervise(
@@ -327,10 +327,10 @@ class StressRunner(abc.ABC):
 
     @staticmethod
     def _classify(run: _Supervision, parser: OutputParser, context: RunContext) -> tuple[RunStatus, str | None]:
-        if run.stop_reason == RunStatus.INTERRUPTED or context.cancel.is_set():
-            return RunStatus.INTERRUPTED, "Test interrupted by user"
         if parser.errors:
             return RunStatus.ERROR, parser.errors[0]
+        if run.stop_reason == RunStatus.INTERRUPTED or (run.stop_reason is None and context.cancel.is_set()):
+            return RunStatus.INTERRUPTED, "Test interrupted by user"
         if run.stop_reason is None and run.returncode:
             if run.returncode < 0:
                 sig = -run.returncode

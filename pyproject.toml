@@ -1,0 +1,45 @@
+[project]
+name = "zen-tuner"
+version = "0.1.0"
+description = "Per-core CPU stability tester and AMD Curve Optimizer tuner for Linux"
+readme = "README.md"
+license = "GPL-3.0-only"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+completion = ["argcomplete"]
+dev = ["pytest", "ruff", "mypy"]
+
+[project.scripts]
+zen-tuner = "zen_tuner:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "PERF", "RUF"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tools/*.py" = ["E402"]
+
+[tool.ruff.lint.isort]
+force-sort-within-sections = true
+known-first-party = ["conftest", "lib", "runners"]
+
+[tool.mypy]
+python_version = "3.12"
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+[[tool.mypy.overrides]]
+module = "argcomplete"
+ignore_missing_imports = true

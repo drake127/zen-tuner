@@ -63,7 +63,7 @@ zen-tuner/
 ├── contrib/
 │   ├── prime95/                  # Bundled Prime95 binaries (mprime)
 │   └── y-cruncher/               # Bundled y-cruncher binaries & documentation
-└── pytest.ini                    # Pytest test configuration
+└── pyproject.toml                # Project, pytest, ruff and mypy configuration
 ```
 
 ---

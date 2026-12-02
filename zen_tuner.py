@@ -7,6 +7,7 @@ Main CLI entry point coordinating topology discovery, stress engines, SMU, and p
 """
 
 import argparse
+import curses
 import datetime
 import os
 import sys
@@ -72,7 +73,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main() -> None:
+def main() -> int:
     """Main CLI entry point for the Zen Tuner multi-core orchestrator."""
     parser = build_parser()
     try:
@@ -108,8 +109,20 @@ def main() -> None:
 
     presenter_cls = CursesPresenter if sys.stdout.isatty() and sys.stdin.isatty() else ConsolePresenter
 
-    with Logger(log_file) as logger, RyzenSmuMonitor(core_count=len(all_cores)) as smu_monitor:
-        with presenter_cls(all_cores, logger=logger, smu_monitor=smu_monitor) as presenter:
+    try:
+        logger = Logger(log_file)
+    except OSError as e:
+        parser.exit(1, f"[ERROR] Cannot open log file '{log_file}': {e}\n")
+
+    with logger, RyzenSmuMonitor(core_count=len(all_cores)) as smu_monitor:
+        presenter = presenter_cls(all_cores, logger=logger, smu_monitor=smu_monitor)
+        try:
+            presenter.start()
+        except curses.error as e:
+            print(f"[!] Failed to initialize terminal dashboard ({e}); falling back to plain output.", file=sys.stderr)
+            presenter = ConsolePresenter(all_cores, logger=logger, smu_monitor=smu_monitor)
+            presenter.start()
+        try:
             orchestrator = ZenTunerOrchestrator(engines, all_cores, presenter=presenter, smu_monitor=smu_monitor)
             try:
                 stats = orchestrator.run(
@@ -121,10 +134,12 @@ def main() -> None:
                 )
             except KeyboardInterrupt:
                 # Second Ctrl+C: the summary has already been printed while unwinding.
-                sys.exit(130)
+                return 130
+        finally:
+            presenter.close()
 
-    sys.exit(0 if all(s.failures == 0 for s in stats.values()) else 1)
+    return 0 if all(s.failures == 0 for s in stats.values()) else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

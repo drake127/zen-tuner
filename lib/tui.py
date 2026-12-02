@@ -7,6 +7,7 @@ All curses calls happen in a single UI thread (input, resize, SMU refresh and re
 append log lines and flag the screen dirty, so no curses call is ever made concurrently or from a signal handler.
 """
 
+import contextlib
 import curses
 import select
 import sys
@@ -28,7 +29,7 @@ from lib.views import (
     Tone,
     basic_core_row,
     ccd_index,
-    column_offset,
+    find_column,
     header_line,
     join_cells,
     live_core_row,
@@ -65,7 +66,7 @@ class CursesPresenter(Presenter):
         self.refresh_interval = max(0.1, refresh_interval)
         self.log = LogBuffer()
         self.last_smu_snapshot: SmuSnapshot | None = None
-        self._stdscr: "curses.window | None" = None
+        self._stdscr: curses.window | None = None
         self._ui_thread: threading.Thread | None = None
         self._running = False
         self._dirty = True
@@ -82,16 +83,12 @@ class CursesPresenter(Presenter):
             curses.cbreak()
             self._stdscr.keypad(True)
             self._stdscr.nodelay(True)
-            try:
+            with contextlib.suppress(curses.error):
                 curses.curs_set(0)
-            except curses.error:
-                pass
             self._init_colors()
-            try:
-                curses.mousemask(curses.ALL_MOUSE_EVENTS | curses.REPORT_MOUSE_POSITION)
+            with contextlib.suppress(curses.error):
+                curses.mousemask(curses.BUTTON4_PRESSED | curses.BUTTON5_PRESSED)
                 curses.mouseinterval(0)
-            except curses.error:
-                pass
         except Exception:
             self._restore_terminal()
             raise
@@ -118,10 +115,8 @@ class CursesPresenter(Presenter):
             self._stdscr.keypad(False)
             curses.nocbreak()
             curses.echo()
-            try:
+            with contextlib.suppress(curses.error):
                 curses.curs_set(1)
-            except curses.error:
-                pass
         finally:
             curses.endwin()
             self._stdscr = None
@@ -147,10 +142,8 @@ class CursesPresenter(Presenter):
             Tone.SILVER: curses.COLOR_WHITE,
         }
         for tone, fg in palette.items():
-            try:
+            with contextlib.suppress(curses.error):
                 curses.init_pair(TONE_PAIRS[tone], fg, bg)
-            except curses.error:
-                pass
 
     # Presenter output
 
@@ -190,10 +183,13 @@ class CursesPresenter(Presenter):
 
     def _handle_input(self) -> bool:
         """Processes all pending keys. Returns True when the screen must be fully cleared (resize)."""
+        scr = self._stdscr
+        if scr is None:
+            return False
         clear = False
         while True:
             try:
-                key = self._stdscr.getch()
+                key = scr.getch()
             except curses.error:
                 break
             if key == -1:
@@ -238,19 +234,22 @@ class CursesPresenter(Presenter):
 
     def _put(self, y: int, x: int, text: str, attr: int = 0) -> None:
         """Writes text clipped to the screen; the bottom-right cell is never written to avoid a curses error."""
-        max_y, max_x = self._stdscr.getmaxyx()
+        scr = self._stdscr
+        if scr is None:
+            return
+        max_y, max_x = scr.getmaxyx()
         if not (0 <= y < max_y and 0 <= x < max_x):
             return
         avail = max_x - x - (1 if y == max_y - 1 else 0)
         if avail <= 0:
             return
-        try:
-            self._stdscr.addstr(y, x, text[:avail], attr)
-        except curses.error:
-            pass
+        with contextlib.suppress(curses.error):
+            scr.addstr(y, x, text[:avail], attr)
 
     def _render(self, clear: bool = False) -> None:
         scr = self._stdscr
+        if scr is None:
+            return
         if clear:
             scr.clear()
         else:
@@ -297,12 +296,12 @@ class CursesPresenter(Presenter):
             desc = {1: "T0 (1T)", 2: "T1 (1T)", 3: "Both (2T)"}[phase]
             cycle_info += f" [Phase {phase}/3: {desc}]" if max_x >= 100 else f" [P{phase}/3: {desc}]"
 
-        core = self.current_core
-        elapsed = time.monotonic() - self.core_start_time if core else 0.0
+        core, ht_label, core_start_time, _ = self.active_run_state()
+        elapsed = time.monotonic() - core_start_time if core else 0.0
         passes = sum(s.passes for s in self.stats.values())
         fails = sum(s.failures for s in self.stats.values())
         progress = (
-            f"{cycle_info}  │  Testing: Core {core.core_idx if core else '-'} ({self.ht_label if core else 'Idle'})  │  "
+            f"{cycle_info}  │  Testing: Core {core.core_idx if core else '-'} ({ht_label if core else 'Idle'})  │  "
             f"Time: {elapsed:.0f}s (Iter target: {session.target_iterations})  │  Passes: {passes} | Fails: {fails}"
         )
         self._centered(1, max_x, progress, curses.A_BOLD)
@@ -311,7 +310,7 @@ class CursesPresenter(Presenter):
         if snap is None:
             self._centered(2, max_x, "SMU: ryzen_smu telemetry not available (voltage/clock columns disabled)",
                            curses.A_DIM)
-            self._put(3, 0, "═" * (max_x - 1), curses.A_DIM)
+            self._put(3, 0, "═" * max_x, curses.A_DIM)
             return 4
 
         pkg = snap.package
@@ -335,7 +334,7 @@ class CursesPresenter(Presenter):
             f"VDDG CCD: {volt(pkg.vddg_ccd_voltage_v)} │ VDDG IOD: {volt(pkg.vddg_iod_voltage_v)}"
         )
         self._centered(3, max_x, volt_line, self._attr(Tone.HEADER))
-        self._put(4, 0, "═" * (max_x - 1), curses.A_DIM)
+        self._put(4, 0, "═" * max_x, curses.A_DIM)
         return 5
 
     def _draw_log_pane(self, top: int, left: int, height: int, width: int) -> None:
@@ -363,18 +362,25 @@ class CursesPresenter(Presenter):
         title = "─ Core Telemetry " if snap else "─ Physical Cores "
         self._put(top, left, title + "─" * max(0, width - len(title) - 1), curses.A_DIM)
 
+        core, _, _, run_stretch = self.active_run_state()
+        active_idx = core.core_idx if core else None
         if snap is not None and snap.slots:
             columns = LIVE_COLUMNS_WIDE if len(header_line(LIVE_COLUMNS_WIDE)) <= width - 2 else LIVE_COLUMNS_NARROW
-            active_idx = self.current_core.core_idx if self.current_core else None
-            run_stretch = self.current_stretch_mhz
             entries = [
-                (sm.ccd_idx, live_core_row(sm, self.core_by_idx.get(sm.core_idx), self.stats.get(sm.core_idx),
-                                           sm.core_idx is not None and sm.core_idx == active_idx, run_stretch))
+                (
+                    sm.ccd_idx,
+                    live_core_row(
+                        sm,
+                        self.core_by_idx.get(sm.core_idx) if sm.core_idx is not None else None,
+                        self.stats.get(sm.core_idx) if sm.core_idx is not None else None,
+                        sm.core_idx is not None and sm.core_idx == active_idx,
+                        run_stretch,
+                    ),
+                )
                 for sm in snap.slots
             ]
         else:
             columns = BASIC_COLUMNS
-            active_idx = self.current_core.core_idx if self.current_core else None
             entries = [
                 (ccd_index(c), basic_core_row(c, self.stats[c.core_idx], c.core_idx == active_idx))
                 for c in self.all_cores
@@ -414,8 +420,7 @@ class CursesPresenter(Presenter):
             self._put(y, x, text, self._attr(Tone.ACTIVE, bold=True) | curses.A_REVERSE)
         else:
             self._put(y, x, text, self._attr(Tone.DEFAULT))
-            status_col = next(c for c in columns if c.header == "Status")
-            status_x = column_offset(columns, "Status")
+            status_x, status_col = find_column(columns, "Status")
             status_text = status_col.fmt(row.cells["Status"])[: max(0, avail - status_x)]
             self._put(y, x + status_x, status_text, self._attr(row.status_tone, bold=row.status_tone != Tone.DEFAULT))
 
@@ -424,7 +429,7 @@ class CursesPresenter(Presenter):
             self._put(y, x, "*", star_attr)
 
     def _draw_footer(self, max_y: int, max_x: int) -> None:
-        self._put(max_y - 2, 0, "═" * (max_x - 1), curses.A_DIM)
+        self._put(max_y - 2, 0, "═" * max_x, curses.A_DIM)
         log_path = self.logger.log_path if self.logger else "N/A"
         hint = " [Ctrl+C] Stop & Summary  [↑↓/PgUp/PgDn/Home] Scroll log  [End] Follow   Log: " + log_path
         self._put(max_y - 1, 0, hint[: max_x - 1], curses.A_DIM)

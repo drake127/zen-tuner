@@ -6,7 +6,7 @@ Pure data classes with zero dependencies on terminal formatting or logging.
 from dataclasses import dataclass, field
 from enum import StrEnum
 import statistics
-from typing import Any
+from typing import Any, Self
 
 # Clock drops at or below this value are measurement noise between the SMU clock and effective clock readings.
 STRETCH_NOISE_MHZ: float = 5.0
@@ -65,7 +65,7 @@ class TelemetrySample:
         return drop if drop > STRETCH_NOISE_MHZ else 0.0
 
     @classmethod
-    def from_metrics(cls, metrics: "CoreSmuMetrics") -> "TelemetrySample | None":
+    def from_metrics(cls, metrics: "CoreSmuMetrics") -> Self | None:
         """Sample of a core's PM table metrics, or None when the core is not fully loaded at a boost clock."""
         if not metrics.is_enabled or metrics.c0_pct < LOAD_C0_PCT_MIN or metrics.frequency_mhz < LOAD_FREQ_MHZ_MIN:
             return None
@@ -94,7 +94,7 @@ class TelemetrySummary:
         return self.stretch_mhz >= STRETCH_THRESHOLD_MHZ
 
     @classmethod
-    def from_samples(cls, samples: list[TelemetrySample]) -> "TelemetrySummary | None":
+    def from_samples(cls, samples: list[TelemetrySample]) -> Self | None:
         if not samples:
             return None
         return cls(
@@ -148,11 +148,7 @@ class CoreStats:
     @property
     def telemetry(self) -> TelemetrySummary | None:
         """Telemetry of the run with the worst median clock stretch (latest run wins ties)."""
-        worst: TelemetrySummary | None = None
-        for summary in self.runs_telemetry:
-            if worst is None or summary.stretch_mhz >= worst.stretch_mhz:
-                worst = summary
-        return worst
+        return max(reversed(self.runs_telemetry), key=lambda s: s.stretch_mhz, default=None)
 
     @property
     def stretching_detected(self) -> bool:
@@ -174,12 +170,12 @@ class TestRequest:
 class CoreSmuMetrics:
     """Per-core telemetry metrics extracted from the AMD SMU Power Management table."""
     core_idx: int | None
-    voltage_v: float
-    power_w: float
-    temp_c: float
-    frequency_mhz: float
-    effective_mhz: float
-    c0_pct: float
+    voltage_v: float = 0.0
+    power_w: float = 0.0
+    temp_c: float = 0.0
+    frequency_mhz: float = 0.0
+    effective_mhz: float = 0.0
+    c0_pct: float = 0.0
     c1_pct: float = 0.0
     c6_pct: float = 0.0
     slot_idx: int | None = None

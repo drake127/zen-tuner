@@ -84,6 +84,8 @@ def test_ignore_benign_records(line):
 def test_record_without_header():
     event = parse_kmsg_record("[Hardware Error]: CPU:3 (19:21:0) MC5_STATUS")
     assert (event.cpu, event.timestamp_s) == (3, None)
+    compact = parse_kmsg_record("mce: [Hardware Error]: CPU3: Machine Check: 0 Bank 1")
+    assert compact is not None and compact.cpu == 3
 
 
 def test_kernel_clock_is_monotonic_raw():

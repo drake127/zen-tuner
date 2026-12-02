@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from lib.models import STRETCH_THRESHOLD_MHZ
 from lib.monitors import CoreTelemetryMonitor
 from lib.smu import RyzenSmuMonitor
-from lib.topology import discover_topology
+from lib.topology import TopologyError, discover_topology
 from lib.ui import RESET, YELLOW
 
 
@@ -31,7 +31,21 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    with RyzenSmuMonitor(core_count=len(discover_topology()) or None) as smu:
+    if args.interval <= 0:
+        parser.error("--interval must be positive")
+    if args.duration <= 0:
+        parser.error("--duration must be positive")
+
+    try:
+        cores = discover_topology()
+    except TopologyError as e:
+        print(f"[ERROR] {e}", file=sys.stderr)
+        sys.exit(1)
+
+    if args.core < 0 or (cores and args.core >= len(cores)):
+        parser.error(f"--core must be in range 0-{len(cores) - 1}" if cores else "--core must not be negative")
+
+    with RyzenSmuMonitor(core_count=len(cores) or None, min_interval=min(0.25, args.interval)) as smu:
         if not smu.is_available():
             print("[ERROR] ryzen_smu telemetry is not available; clock stretching cannot be measured.", file=sys.stderr)
             sys.exit(1)
@@ -40,14 +54,17 @@ def main() -> None:
               f"threshold {args.threshold} MHz). Samples are taken only under full load (C0 >= 95%).")
         mon = CoreTelemetryMonitor(smu, args.core, sample_interval=args.interval)
         start = time.monotonic()
-        while time.monotonic() - start < args.duration:
-            sample = mon.poll()
-            if sample and sample.stretch_mhz >= args.threshold:
-                print(
-                    f"[{YELLOW}ALERT{RESET}] Core {args.core}: Target {sample.target_mhz:.0f} MHz vs "
-                    f"Effective {sample.effective_mhz:.0f} MHz (Drop: -{sample.stretch_mhz:.0f} MHz)"
-                )
-            time.sleep(args.interval / 4.0)
+        try:
+            while time.monotonic() - start < args.duration:
+                sample = mon.poll()
+                if sample and sample.stretch_mhz >= args.threshold:
+                    print(
+                        f"[{YELLOW}ALERT{RESET}] Core {args.core}: Target {sample.target_mhz:.0f} MHz vs "
+                        f"Effective {sample.effective_mhz:.0f} MHz (Drop: -{sample.stretch_mhz:.0f} MHz)"
+                    )
+                time.sleep(args.interval / 4.0)
+        except KeyboardInterrupt:
+            print(f"\n{YELLOW}Stopped.{RESET}")
 
     summary = mon.summary
     print("\nSummary:")

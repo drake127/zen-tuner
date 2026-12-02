@@ -172,6 +172,7 @@ class YCruncherRunner(StressRunner):
         return cfg_path
 
     def _prepare(self, request: TestRequest, work_dir: str) -> list[str]:
+        assert self.binary is not None
         cfg_path = self.write_config(work_dir, request.cpus, request.parameters)
         return [self.binary, "pause:-2", "skip-warnings", "colors:0", "status:none", "config", cfg_path]
 

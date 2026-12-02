@@ -65,7 +65,7 @@ def test_parse_duration(text, seconds):
     assert parse_duration(text) == seconds
 
 
-@pytest.mark.parametrize("text", ["", "abc", "0", "-5m"])
+@pytest.mark.parametrize("text", ["", "abc", "0", "-5m", "nan", "inf", "-inf"])
 def test_parse_duration_rejects_invalid(text):
     with pytest.raises(ValueError):
         parse_duration(text)
@@ -219,7 +219,8 @@ def test_prime95_config_defaults(tmp_path):
 
 def test_y_cruncher_config(tmp_path):
     cfg_path = YCruncherRunner.write_config(str(tmp_path), [0, 12], YCruncherParams(("BBP", "SFTv4", "VT3"), 30, 128))
-    content = open(cfg_path, encoding="utf-8").read()
+    with open(cfg_path, encoding="utf-8") as f:
+        content = f.read()
     assert 'Action : "StressTest"' in content
     assert "LogicalCores : [0 12]" in content
     assert "TotalMemory : 134217728" in content
@@ -478,3 +479,23 @@ def test_unavailable_binary():
     runner = Prime95Runner(binary_path="/nonexistent/mprime")
     with pytest.raises(RunnerUnavailableError):
         runner.run_test(TestRequest(cpus=ONE_CPU, parameters=PRIME95_PARAMS))
+
+
+def test_error_takes_precedence_over_cancel_during_shutdown(listener):
+    # A computation error reported before/during Ctrl+C shutdown must not be downgraded to INTERRUPTED
+    script = """
+        import signal, time
+        signal.signal(signal.SIGINT, lambda *_: None)
+        print("FATAL ERROR: Rounding was 0.5, expected less than 0.4", flush=True)
+        time.sleep(0.2)
+    """
+    ctx = RunContext(listener=listener)
+
+    def cancel_shortly():
+        time.sleep(0.05)
+        ctx.cancel.set()
+
+    threading.Thread(target=cancel_shortly, daemon=True).start()
+    result = run(scripted(Prime95Runner, script), PRIME95_PARAMS, listener, context=ctx)
+    assert result.status == RunStatus.ERROR
+    assert result.work_dir is not None

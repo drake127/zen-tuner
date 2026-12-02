@@ -83,7 +83,7 @@ def test_render_with_smu(presenter, cores):
     assert "Testing: Core 0 (Phase 2/3: 1T (CPU 12))" in screen
     assert "PPT: 75.00/142W (53%)" in screen
     assert "VDDG IOD: 0.8973V" in screen
-    for text in ("Core Status   Pass  Drop   CO", "C6%", "── CCD 0", "── CCD 1", "DISABLED", "ACTIVE", "-25", "15.25W",
+    for text in ("Core Status   Pass   Drop   CO", "C6%", "── CCD 0", "── CCD 1", "DISABLED", "ACTIVE", "-25", "15.25W",
                  "-200M", "Starting Cycle 2 of 3 [prime95]"):
         assert text in screen
 

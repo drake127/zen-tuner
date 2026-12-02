@@ -84,3 +84,19 @@ def test_discover_topology_cppc_preferred_core(tmp_path):
     discovered = discover_topology(sysfs_root=str(tmp_path))
     assert [c.pref_rank for c in discovered] == [1, 2, 3]
     assert [c.cppc_perf for c in discovered] == [216, 211, 196]
+
+
+def test_discover_topology_keeps_identical_core_ids_on_different_ccds_separate(tmp_path):
+    # Some multi-CCD/die topologies restart core_id at 0 per CCD
+    for cpu, core_id, l3 in ((0, 0, 0), (1, 0, 1), (2, 0, 0), (3, 0, 1)):
+        write_sysfs(tmp_path, cpu, "topology/core_id", core_id)
+        write_sysfs(tmp_path, cpu, "cache/index3/id", l3)
+
+    discovered = discover_topology(sysfs_root=str(tmp_path))
+    assert len(discovered) == 2
+    assert [(c.ccd_id, c.logical_cpus) for c in discovered] == [(0, [0, 2]), (1, [1, 3])]
+
+
+def test_parse_core_selection_rejects_huge_range(cores):
+    with pytest.raises(ValueError, match="out of bounds"):
+        parse_core_selection("0-1000000000", cores)

@@ -7,7 +7,16 @@ from dataclasses import FrozenInstanceError
 import pytest
 
 from conftest import make_metrics, make_result, make_sample, make_summary
-from lib.models import CoreStats, FailedRun, MceEvent, PhysicalCore, RunStatus, TelemetrySample, TelemetrySummary, TestRequest
+from lib.models import (
+    CoreStats,
+    FailedRun,
+    MceEvent,
+    PhysicalCore,
+    RunStatus,
+    TelemetrySample,
+    TelemetrySummary,
+    TestRequest,
+)
 
 
 def test_physical_core_frozen():

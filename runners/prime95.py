@@ -204,7 +204,7 @@ class Prime95OutputParser(OutputParser):
     def poll(self) -> None:
         if self._results_file is None:
             try:
-                self._results_file = open(self.results_path, "r", encoding="utf-8", errors="replace")
+                self._results_file = open(self.results_path, encoding="utf-8", errors="replace")  # noqa: SIM115
             except OSError:
                 return
         for line in self._results_file:
@@ -316,6 +316,7 @@ class Prime95Runner(StressRunner):
             f.write(content)
 
     def _prepare(self, request: TestRequest, work_dir: str) -> list[str]:
+        assert self.binary is not None
         params: Prime95Params = request.parameters
         self.write_config(work_dir, params.fft, len(request.cpus), params.test_time_min, params.mode)
         return [self.binary, f"-w{work_dir}", "-t"]

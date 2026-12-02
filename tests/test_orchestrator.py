@@ -94,6 +94,8 @@ def test_invalid_arguments(two_cores):
     with pytest.raises(ValueError):
         orch.run(two_cores, target_iterations=0)
     with pytest.raises(ValueError):
+        orch.run(two_cores, cycles=-1)
+    with pytest.raises(ValueError):
         ZenTunerOrchestrator([], two_cores)
 
 
@@ -231,3 +233,13 @@ def test_signal_handlers_restored(two_cores):
                 cycles=1)
     assert all(handler != before[sig] for sig, handler in seen.items())
     assert {sig: signal.getsignal(sig) for sig in before} == before
+
+
+def test_negative_cycles_rejected_and_empty_selection_exits_cleanly(two_cores):
+    orch = ZenTunerOrchestrator([Engine(MockRunner(), None, "mock")], two_cores, presenter=CapturingPresenter(two_cores),
+                                kmsg_path="/nonexistent/kmsg")
+    with pytest.raises(ValueError, match="negative"):
+        orch.run(selected_cores=two_cores, cycles=-1)
+
+    orch.run(selected_cores=[], cycles=1)
+    assert not any("All selected cores have failed" in text for text in orch.presenter.texts())

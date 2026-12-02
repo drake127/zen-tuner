@@ -8,11 +8,14 @@ Data sources & hardware offset references:
 - ryzen_smu by Leonardo Gates (leogx9r)
 """
 
-from dataclasses import dataclass
+import contextlib
+from dataclasses import dataclass, replace
+import math
 import os
 import struct
 import threading
 import time
+from typing import Self
 
 from lib.models import CoreSmuMetrics, PackageSmuMetrics, SmuSnapshot
 
@@ -78,187 +81,99 @@ class SmuTableOffsets:
 
 # Mappings derived from community hardware research (ZenStates-Core by irusanov, ryzen_smu by leogx9r)
 # Each architecture/version explicitly defines its package limits and core metric indices.
+_ZEN3_V2_OFFSETS = SmuTableOffsets(
+    core_power=172,
+    core_voltage=188,
+    core_temp=204,
+    core_fit=220,
+    core_iddmax=236,
+    core_freq=252,
+    core_freq_eff=268,
+    core_c0=284,
+    core_cc1=300,
+    core_cc6=316,
+    socket_power=29,
+    ppt_limit=0,
+    ppt_value=1,
+    tdc_limit=2,
+    tdc_value=3,
+    thm_limit=4,
+    thm_value=5,
+    edc_limit=8,
+    edc_value=15,
+    soc_voltage=45,
+    vddp_voltage=137,
+    vddg_ccd_voltage=139,
+    vddg_iod_voltage=138,
+    co_margin_op=MP1_ZEN3_GET_DLDO_PSM_MARGIN,
+)
+
+_ZEN2_OFFSETS = SmuTableOffsets(
+    core_power=147,
+    core_voltage=163,
+    core_temp=179,
+    core_fit=195,
+    core_iddmax=211,
+    core_freq=227,
+    core_freq_eff=243,
+    core_c0=259,
+    core_cc1=275,
+    core_cc6=291,
+    socket_power=29,
+    ppt_limit=0,
+    ppt_value=1,
+    tdc_limit=2,
+    tdc_value=3,
+    thm_limit=4,
+    thm_value=5,
+    edc_limit=8,
+    edc_value=15,
+    soc_voltage=45,
+    vddp_voltage=125,
+    vddg_ccd_voltage=None,
+    vddg_iod_voltage=126,
+)
+
+_ZEN1_OFFSETS = SmuTableOffsets(
+    core_power=115,
+    core_voltage=131,
+    core_temp=147,
+    core_freq=163,
+    core_freq_eff=179,
+    core_c0=195,
+    core_cc1=211,
+    core_cc6=227,
+    socket_power=29,
+    ppt_limit=0,
+    ppt_value=1,
+    tdc_limit=2,
+    tdc_value=3,
+    thm_limit=4,
+    thm_value=5,
+    edc_limit=None,
+    edc_value=None,
+    soc_voltage=26,
+    vddp_voltage=17,
+    vddg_ccd_voltage=None,
+    vddg_iod_voltage=None,
+)
+
 OFFSETS_MAP: dict[int, SmuTableOffsets] = {
-    # Zen 3 (Vermeer AGESA v1 - 0x380804)
-    PM_VER_ZEN3_VERMEER_1: SmuTableOffsets(
-        core_power=169,
-        core_voltage=185,
-        core_temp=201,
-        core_fit=217,
-        core_iddmax=233,
-        core_freq=249,
-        core_freq_eff=265,
-        core_c0=281,
-        core_cc1=297,
-        core_cc6=313,
-        socket_power=29,
-        ppt_limit=0,
-        ppt_value=1,
-        tdc_limit=2,
-        tdc_value=3,
-        thm_limit=4,
-        thm_value=5,
-        edc_limit=8,
-        edc_value=15,
-        soc_voltage=45,
-        vddp_voltage=137,
-        vddg_ccd_voltage=139,
-        vddg_iod_voltage=138,
-        co_margin_op=MP1_ZEN3_GET_DLDO_PSM_MARGIN,
+    # Zen 3 (Vermeer AGESA v1 - 0x380804): per-core block shifted by -3 floats vs AGESA v2
+    PM_VER_ZEN3_VERMEER_1: replace(
+        _ZEN3_V2_OFFSETS,
+        core_power=169, core_voltage=185, core_temp=201, core_fit=217, core_iddmax=233,
+        core_freq=249, core_freq_eff=265, core_c0=281, core_cc1=297, core_cc6=313,
     ),
-    # Zen 3 (Vermeer AGESA v2 - 0x380805, latest)
-    PM_VER_ZEN3_VERMEER_2: SmuTableOffsets(
-        core_power=172,
-        core_voltage=188,
-        core_temp=204,
-        core_fit=220,
-        core_iddmax=236,
-        core_freq=252,
-        core_freq_eff=268,
-        core_c0=284,
-        core_cc1=300,
-        core_cc6=316,
-        socket_power=29,
-        ppt_limit=0,
-        ppt_value=1,
-        tdc_limit=2,
-        tdc_value=3,
-        thm_limit=4,
-        thm_value=5,
-        edc_limit=8,
-        edc_value=15,
-        soc_voltage=45,
-        vddp_voltage=137,
-        vddg_ccd_voltage=139,
-        vddg_iod_voltage=138,
-        co_margin_op=MP1_ZEN3_GET_DLDO_PSM_MARGIN,
-    ),
-    # Zen 3 Generic fallback (Ryzen 5000 / Milan / Chagall family)
-    PM_VER_ZEN3_GENERIC: SmuTableOffsets(
-        core_power=172,
-        core_voltage=188,
-        core_temp=204,
-        core_fit=220,
-        core_iddmax=236,
-        core_freq=252,
-        core_freq_eff=268,
-        core_c0=284,
-        core_cc1=300,
-        core_cc6=316,
-        socket_power=29,
-        ppt_limit=0,
-        ppt_value=1,
-        tdc_limit=2,
-        tdc_value=3,
-        thm_limit=4,
-        thm_value=5,
-        edc_limit=8,
-        edc_value=15,
-        soc_voltage=45,
-        vddp_voltage=137,
-        vddg_ccd_voltage=139,
-        vddg_iod_voltage=138,
-        co_margin_op=MP1_ZEN3_GET_DLDO_PSM_MARGIN,
-    ),
-    # Zen 2 (Matisse / Castle Peak 0x240803)
-    PM_VER_ZEN2_MATISSE: SmuTableOffsets(
-        core_power=147,
-        core_voltage=163,
-        core_temp=179,
-        core_fit=195,
-        core_iddmax=211,
-        core_freq=227,
-        core_freq_eff=243,
-        core_c0=259,
-        core_cc1=275,
-        core_cc6=291,
-        socket_power=29,
-        ppt_limit=0,
-        ppt_value=1,
-        tdc_limit=2,
-        tdc_value=3,
-        thm_limit=4,
-        thm_value=5,
-        edc_limit=8,
-        edc_value=15,
-        soc_voltage=45,
-        vddp_voltage=125,
-        vddg_ccd_voltage=None,
-        vddg_iod_voltage=126,
-    ),
-    # Zen 2 Generic fallback (Ryzen 3000 / Rome family)
-    PM_VER_ZEN2_GENERIC: SmuTableOffsets(
-        core_power=147,
-        core_voltage=163,
-        core_temp=179,
-        core_fit=195,
-        core_iddmax=211,
-        core_freq=227,
-        core_freq_eff=243,
-        core_c0=259,
-        core_cc1=275,
-        core_cc6=291,
-        socket_power=29,
-        ppt_limit=0,
-        ppt_value=1,
-        tdc_limit=2,
-        tdc_value=3,
-        thm_limit=4,
-        thm_value=5,
-        edc_limit=8,
-        edc_value=15,
-        soc_voltage=45,
-        vddp_voltage=125,
-        vddg_ccd_voltage=None,
-        vddg_iod_voltage=126,
-    ),
-    # Zen 1 / Zen+ Generic fallback (Summit Ridge / Pinnacle Ridge)
-    PM_VER_ZEN1_GENERIC: SmuTableOffsets(
-        core_power=115,
-        core_voltage=131,
-        core_temp=147,
-        core_freq=163,
-        core_freq_eff=179,
-        core_c0=195,
-        core_cc1=211,
-        core_cc6=227,
-        socket_power=29,
-        ppt_limit=0,
-        ppt_value=1,
-        tdc_limit=2,
-        tdc_value=3,
-        thm_limit=4,
-        thm_value=5,
-        edc_limit=None,
-        edc_value=None,
-        soc_voltage=26,
-        vddp_voltage=17,
-        vddg_ccd_voltage=None,
-        vddg_iod_voltage=None,
-    ),
-    PM_VER_ZEN1_PLUS: SmuTableOffsets(
-        core_power=115,
-        core_voltage=131,
-        core_temp=147,
-        core_freq=163,
-        core_freq_eff=179,
-        core_c0=195,
-        core_cc1=211,
-        core_cc6=227,
-        socket_power=29,
-        ppt_limit=0,
-        ppt_value=1,
-        tdc_limit=2,
-        tdc_value=3,
-        thm_limit=4,
-        thm_value=5,
-        edc_limit=None,
-        edc_value=None,
-        soc_voltage=24,
-        vddp_voltage=15,
-        vddg_ccd_voltage=None,
-        vddg_iod_voltage=None,
-    ),
+    # Zen 3 (Vermeer AGESA v2 - 0x380805, and Ryzen 5000 / Milan / Chagall generic fallback)
+    PM_VER_ZEN3_VERMEER_2: _ZEN3_V2_OFFSETS,
+    PM_VER_ZEN3_GENERIC: _ZEN3_V2_OFFSETS,
+    # Zen 2 (Matisse / Castle Peak 0x240803, and Ryzen 3000 / Rome generic fallback)
+    PM_VER_ZEN2_MATISSE: _ZEN2_OFFSETS,
+    PM_VER_ZEN2_GENERIC: _ZEN2_OFFSETS,
+    # Zen 1 / Zen+ (Summit Ridge / Pinnacle Ridge)
+    PM_VER_ZEN1_GENERIC: _ZEN1_OFFSETS,
+    PM_VER_ZEN1_PLUS: replace(_ZEN1_OFFSETS, soc_voltage=24, vddp_voltage=15),
 }
 
 
@@ -275,8 +190,6 @@ def get_smu_table_offsets(version: int) -> SmuTableOffsets | None:
         return OFFSETS_MAP[PM_VER_ZEN3_GENERIC]
     if prefix_24 in (0x240000, 0x370000):
         return OFFSETS_MAP[PM_VER_ZEN2_GENERIC]
-    if version in (PM_VER_ZEN1_GENERIC, PM_VER_ZEN1_PLUS):
-        return OFFSETS_MAP[PM_VER_ZEN1_GENERIC]
 
     return None
 
@@ -314,7 +227,8 @@ def parse_pm_table_buffer(
         return None
 
     def f(index: int | None) -> float:
-        return read_float(raw_bytes, index) or 0.0
+        val = read_float(raw_bytes, index)
+        return val if val is not None and math.isfinite(val) else 0.0
 
     enabled_slots: list[int] = []
     if offsets.core_fit is not None and offsets.core_iddmax is not None:
@@ -355,20 +269,7 @@ def parse_pm_table_buffer(
         ccd_idx = slot_idx // 8
         core_idx = core_idx_by_slot.get(slot_idx)
         if core_idx is None:
-            slots.append(
-                CoreSmuMetrics(
-                    core_idx=None,
-                    slot_idx=slot_idx,
-                    ccd_idx=ccd_idx,
-                    is_enabled=False,
-                    voltage_v=0.0,
-                    power_w=0.0,
-                    temp_c=0.0,
-                    frequency_mhz=0.0,
-                    effective_mhz=0.0,
-                    c0_pct=0.0,
-                )
-            )
+            slots.append(CoreSmuMetrics(core_idx=None, slot_idx=slot_idx, ccd_idx=ccd_idx, is_enabled=False))
             continue
 
         m = CoreSmuMetrics(
@@ -406,7 +307,7 @@ class RyzenSmuMonitor:
         self.version_path = os.path.join(sysfs_dir, "pm_table_version")
         self.mp1_path = os.path.join(sysfs_dir, "mp1_smu_cmd")
         self.smu_args_path = os.path.join(sysfs_dir, "smu_args")
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._fd: int | None = None
         self._version: int | None = None
         self._version_resolved = False
@@ -420,16 +321,17 @@ class RyzenSmuMonitor:
 
     def get_pm_version(self) -> int | None:
         """Reads the 32-bit PM table version from sysfs once."""
-        if not self._version_resolved:
-            self._version_resolved = True
-            try:
-                with open(self.version_path, "rb") as f:
-                    raw = f.read(4)
-                if len(raw) == 4:
-                    self._version = struct.unpack("<I", raw)[0]
-            except OSError:
-                pass
-        return self._version
+        with self._lock:
+            if not self._version_resolved:
+                try:
+                    with open(self.version_path, "rb") as f:
+                        raw = f.read(4)
+                    if len(raw) == 4:
+                        self._version = struct.unpack("<I", raw)[0]
+                except OSError:
+                    pass
+                self._version_resolved = True
+            return self._version
 
     @property
     def layout(self) -> SmuTableOffsets | None:
@@ -453,7 +355,8 @@ class RyzenSmuMonitor:
             return None
         payload = list(args) + [0] * (6 - len(args))
         try:
-            self._wait_mailbox(timeout_s)
+            if self._wait_mailbox(timeout_s) == 0:
+                return None
             with open(self.smu_args_path, "wb") as f_args:
                 f_args.write(struct.pack("<6I", *payload))
             with open(self.mp1_path, "wb") as f_cmd:
@@ -491,7 +394,8 @@ class RyzenSmuMonitor:
 
     def read_snapshot(self) -> SmuSnapshot | None:
         """Returns the current parsed PM table (cached for min_interval seconds), or None if unavailable."""
-        if self.layout is None:
+        version = self.get_pm_version()
+        if version is None or get_smu_table_offsets(version) is None:
             return None
 
         with self._lock:
@@ -506,7 +410,7 @@ class RyzenSmuMonitor:
                 return None
             if not raw:
                 return None
-            snapshot = parse_pm_table_buffer(self.get_pm_version(), raw, core_count=self.core_count,
+            snapshot = parse_pm_table_buffer(version, raw, core_count=self.core_count,
                                              co_offsets=self._read_co_offsets_locked())
             self._cached_snapshot = snapshot
             self._cached_at = now
@@ -523,13 +427,11 @@ class RyzenSmuMonitor:
         """Closes open sysfs file descriptors."""
         with self._lock:
             if self._fd is not None:
-                try:
+                with contextlib.suppress(OSError):
                     os.close(self._fd)
-                except OSError:
-                    pass
                 self._fd = None
 
-    def __enter__(self) -> "RyzenSmuMonitor":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
