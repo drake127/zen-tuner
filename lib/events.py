@@ -10,7 +10,6 @@ from lib.models import TelemetrySample
 
 class TestEventListener(Protocol):
     """Callback protocol for receiving real-time events during a test run."""
-    __test__ = False
 
     def on_output_line(self, line: str) -> None:
         """Called for every non-empty sanitized output line of the stress process."""

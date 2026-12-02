@@ -6,6 +6,7 @@ import datetime
 import os
 import re
 import threading
+from typing import Self
 
 # ANSI Color codes
 BOLD = "\033[1m"
@@ -37,10 +38,10 @@ class Logger:
     def __init__(self, log_path: str):
         self.log_path = log_path
         os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
-        self.file = open(log_path, "a", encoding="utf-8")
+        self.file = open(log_path, "a", encoding="utf-8")  # noqa: SIM115
         self._lock = threading.Lock()
 
-    def __enter__(self) -> "Logger":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:

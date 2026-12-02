@@ -4,12 +4,14 @@ Samples per-core SMU telemetry under load and watches the kernel kmsg ring buffe
 """
 
 from collections.abc import Callable
+import contextlib
 import errno
 import os
 import re
 import select
 import threading
 import time
+from typing import Self
 
 from lib.models import MceEvent, TelemetrySample, TelemetrySummary
 from lib.smu import RyzenSmuMonitor
@@ -20,7 +22,7 @@ KMSG_PATH = "/dev/kmsg"
 # ("[Hardware Error]: CPU:3 (19:21:0) MC1_STATUS[...]"). Thermal throttling notices ("mce: CPU3: Core temperature
 # above threshold") are intentionally not matched.
 MCE_LINE_MARKERS = ("[hardware error]", "machine check")
-MCE_CPU_PATTERN = re.compile(r"\bCPU[:\s]\s*(\d+)\b")
+MCE_CPU_PATTERN = re.compile(r"\bCPU[:\s]*(\d+)\b")
 
 KMSG_POLL_INTERVAL_S = 0.2
 
@@ -94,7 +96,7 @@ class KernelErrorMonitor:
         self._thread: threading.Thread | None = None
         self._running = False
 
-    def __enter__(self) -> "KernelErrorMonitor":
+    def __enter__(self) -> Self:
         self.start()
         return self
 
@@ -106,25 +108,29 @@ class KernelErrorMonitor:
             self._fd = os.open(self.kmsg_path, os.O_RDONLY | os.O_NONBLOCK)
         except OSError:
             return
-        try:
+        with contextlib.suppress(OSError):
             os.lseek(self._fd, 0, os.SEEK_END)
-        except OSError:
-            pass
         self.available = True
         self._running = True
         self._thread = threading.Thread(target=self._loop, name="zen-tuner-kmsg", daemon=True)
         self._thread.start()
 
     def _loop(self) -> None:
+        fd = self._fd
+        if fd is None:
+            return
         while self._running:
-            ready, _, _ = select.select([self._fd], [], [], KMSG_POLL_INTERVAL_S)
-            if ready:
-                self._read_pending()
-
-    def _read_pending(self) -> None:
-        while True:
             try:
-                raw = os.read(self._fd, 8192)
+                ready, _, _ = select.select([fd], [], [], KMSG_POLL_INTERVAL_S)
+            except (OSError, ValueError):
+                return
+            if ready:
+                self._read_pending(fd)
+
+    def _read_pending(self, fd: int) -> None:
+        while self._running:
+            try:
+                raw = os.read(fd, 8192)
             except BlockingIOError:
                 return
             except OSError as err:
@@ -147,8 +153,6 @@ class KernelErrorMonitor:
             self._thread.join()
             self._thread = None
         if self._fd is not None:
-            try:
+            with contextlib.suppress(OSError):
                 os.close(self._fd)
-            except OSError:
-                pass
             self._fd = None

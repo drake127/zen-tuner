@@ -28,10 +28,9 @@ def main() -> None:
     print("-" * 55)
     for c in cores:
         ccd = f"CCD {c.ccd_id}" if c.ccd_id is not None else "N/A"
-        print(f"{c.core_idx:<6d} {c.hardware_core_id:<12d} {ccd:<12s} {str(c.logical_cpus)}")
+        print(f"{c.core_idx:<6d} {c.hardware_core_id:<12d} {ccd:<12s} {c.logical_cpus!s}")
     print("-" * 55)
 
 
 if __name__ == "__main__":
     main()
-

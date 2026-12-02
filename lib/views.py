@@ -4,13 +4,13 @@ Turns cores, statistics and SMU metrics into formatted, tone-annotated table cel
 """
 
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 
-from lib.models import CoreSmuMetrics, CoreStats, MceEvent, PhysicalCore, STRETCH_THRESHOLD_MHZ
+from lib.models import STRETCH_NOISE_MHZ, CoreSmuMetrics, CoreStats, MceEvent, PhysicalCore
 from lib.ui import BOLD, CYAN, DIM, GREEN, MAGENTA, RED, RESET, WHITE, YELLOW
 
 
-class Tone(Enum):
+class Tone(StrEnum):
     """Semantic colour of a log line or table cell; each presenter maps it to its own palette."""
     DEFAULT = "default"
     PASS = "pass"
@@ -55,17 +55,17 @@ class CoreRow:
 
 
 # Result columns (Status, Pass, Drop) come first; the remaining live columns show current SMU readings.
-LIVE_COLUMNS_WIDE = (
-    Column("Core", 4), Column("Status", 8, "<"), Column("Pass", 4), Column("Drop", 5), Column("CO", 4),
+LIVE_COLUMNS_WIDE: tuple[Column, ...] = (
+    Column("Core", 4), Column("Status", 8, "<"), Column("Pass", 4), Column("Drop", 6), Column("CO", 4),
     Column("Volt", 6), Column("Power", 6), Column("Temp", 5), Column("Clock", 5), Column("Target", 6),
     Column("C0%", 4), Column("C1%", 4), Column("C6%", 4),
 )
-LIVE_COLUMNS_NARROW = (
-    Column("Core", 4), Column("Status", 8, "<"), Column("Pass", 4), Column("Drop", 5), Column("Volt", 6),
+LIVE_COLUMNS_NARROW: tuple[Column, ...] = (
+    Column("Core", 4), Column("Status", 8, "<"), Column("Pass", 4), Column("Drop", 6), Column("Volt", 6),
     Column("Temp", 5), Column("Clock", 5), Column("C0%", 4), Column("C1%", 4), Column("C6%", 4),
 )
-BASIC_COLUMNS = (Column("Core", 4), Column("Status", 8, "<"), Column("Pass", 4), Column("Fail", 4))
-SUMMARY_COLUMNS = (
+BASIC_COLUMNS: tuple[Column, ...] = (Column("Core", 4), Column("Status", 8, "<"), Column("Pass", 4), Column("Fail", 4))
+SUMMARY_COLUMNS: tuple[Column, ...] = (
     Column("Core", 4), Column("CCD", 6, "^"), Column("CO", 5), Column("Volt", 7), Column("Power", 7),
     Column("Temp", 5), Column("Eff MHz", 8), Column("Tgt MHz", 8), Column("Drop", 6), Column("Pass", 4),
     Column("Fail", 4), Column("Status", 8, "<"),
@@ -80,20 +80,25 @@ def header_line(columns: tuple[Column, ...]) -> str:
     return " ".join(col.fmt(col.header) for col in columns)
 
 
-def column_offset(columns: tuple[Column, ...], header: str) -> int:
-    """Character offset of a column within a line produced by join_cells."""
+def find_column(columns: tuple[Column, ...], header: str) -> tuple[int, Column]:
+    """Returns (character offset, Column) for a header within a line produced by join_cells."""
     offset = 0
     for col in columns:
         if col.header == header:
-            return offset
+            return offset, col
         offset += col.width + 1
     raise KeyError(header)
+
+
+def column_offset(columns: tuple[Column, ...], header: str) -> int:
+    """Character offset of a column within a line produced by join_cells."""
+    return find_column(columns, header)[0]
 
 
 def fmt_drop(stretch_mhz: float | None) -> str:
     if stretch_mhz is None:
         return "--"
-    return f"-{stretch_mhz:.0f}M" if stretch_mhz >= STRETCH_THRESHOLD_MHZ else "0M"
+    return f"-{stretch_mhz:.0f}M" if stretch_mhz > STRETCH_NOISE_MHZ else "0M"
 
 
 def fmt_co(co_offset: int | None) -> str:
@@ -110,7 +115,7 @@ def ccd_label(core: PhysicalCore) -> str:
 
 def rank_tone(core: PhysicalCore | None) -> Tone | None:
     """Gold star for the best CPPC-ranked core of a CCD, silver for the second best."""
-    if core is None:
+    if core is None or core.pref_rank is None:
         return None
     return {1: Tone.WARN, 2: Tone.SILVER}.get(core.pref_rank)
 
@@ -252,10 +257,11 @@ def _summary_table(cores: list[PhysicalCore], stats: dict[int, CoreStats], co_of
         lines.append("║" + "║".join(rendered) + "║")
 
     lines.append(_ansi(rule("╚", "╩", "╝"), Tone.ACTIVE, bold=True))
+    selected_stats = [stats[c.core_idx] for c in cores]
     totals = (
-        f"Passes: {sum(s.passes for s in stats.values())} | Fails: {sum(s.failures for s in stats.values())} | "
-        f"Iterations: {sum(s.verified_iterations for s in stats.values())} | "
-        f"Duration: {sum(s.total_duration for s in stats.values()) / 60.0:.1f}m"
+        f"Passes: {sum(s.passes for s in selected_stats)} | Fails: {sum(s.failures for s in selected_stats)} | "
+        f"Iterations: {sum(s.verified_iterations for s in selected_stats)} | "
+        f"Duration: {sum(s.total_duration for s in selected_stats) / 60.0:.1f}m"
     )
     lines.append(_ansi(f"{totals:^{box_w + 2}}", None, bold=True))
     return lines

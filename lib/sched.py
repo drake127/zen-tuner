@@ -3,9 +3,9 @@ Linux scheduling helpers for the controller thread and spawned stress processes.
 Scheduling policy and CPU affinity are per-thread attributes on Linux and are inherited by child processes.
 """
 
+from collections.abc import Iterator
 import contextlib
 import os
-from collections.abc import Iterator
 
 CONTROLLER_RT_PRIORITY = 50
 WORKER_RT_PRIORITY = 40
@@ -16,17 +16,13 @@ def thread_rt_priority(priority: int) -> Iterator[None]:
     """Runs the block with the calling thread at SCHED_RR priority (when permitted), then restores its policy."""
     old_policy = os.sched_getscheduler(0)
     old_param = os.sched_getparam(0)
-    try:
+    with contextlib.suppress(OSError):
         os.sched_setscheduler(0, os.SCHED_RR, os.sched_param(priority))
-    except OSError:
-        pass
     try:
         yield
     finally:
-        try:
+        with contextlib.suppress(OSError):
             os.sched_setscheduler(0, old_policy, old_param)
-        except OSError:
-            pass
 
 
 @contextlib.contextmanager

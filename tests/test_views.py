@@ -23,7 +23,10 @@ from lib.views import (
 )
 
 
-@pytest.mark.parametrize("stretch, text", [(None, "--"), (0.0, "0M"), (49.9, "0M"), (50.0, "-50M"), (200.0, "-200M")])
+@pytest.mark.parametrize(
+    "stretch, text",
+    [(None, "--"), (0.0, "0M"), (5.0, "0M"), (19.0, "-19M"), (49.9, "-50M"), (50.0, "-50M"), (200.0, "-200M")],
+)
 def test_fmt_drop(stretch, text):
     assert fmt_drop(stretch) == text
 
@@ -135,8 +138,8 @@ def test_summary_table(summary_cores):
     rows = summary_rows(lines)
 
     assert "-20" in rows["*  0"] and "PASS " in rows["*  0"]
-    # 19 MHz median drop is below the stretching threshold
-    assert "0M" in rows["*  0"] and "-19M" not in rows["*  0"]
+    # 19 MHz median drop is shown but stays PASS (below the 50 MHz stretching threshold)
+    assert "-19M" in rows["*  0"]
     assert "-150M" in rows["*  1"] and "STRETCH" in rows["*  1"]
     assert "1.2580V" in rows["*  1"] and "20.50W" in rows["*  1"] and "77°C" in rows["*  1"]
     assert "FAIL(1)" in rows["2"]

@@ -16,7 +16,7 @@ class TopologyError(Exception):
 
 def _read_int(path: str) -> int | None:
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             return int(f.read().strip())
     except (OSError, ValueError):
         return None
@@ -37,7 +37,7 @@ def discover_topology(sysfs_root: str = "/sys/devices/system/cpu") -> list[Physi
     and CPPC preferred core ranking.
     Returns cores sorted by CCD ID and hardware core ID. Raises TopologyError on multi-socket systems.
     """
-    raw_cores: dict[int, tuple[int | None, list[int]]] = {}
+    raw_cores: dict[tuple[int | None, int], list[int]] = {}
     package_ids: set[int] = set()
 
     for cpu_path in glob.glob(os.path.join(sysfs_root, "cpu[0-9]*")):
@@ -55,15 +55,15 @@ def discover_topology(sysfs_root: str = "/sys/devices/system/cpu") -> list[Physi
             continue
 
         ccd_id = _read_int(os.path.join(cpu_path, "cache/index3/id"))
-        raw_cores.setdefault(hw_core_id, (ccd_id, []))[1].append(cpu_id)
+        raw_cores.setdefault((ccd_id, hw_core_id), []).append(cpu_id)
 
     if len(package_ids) > 1:
         raise TopologyError(f"Multi-socket systems are not supported (detected sockets: {sorted(package_ids)})")
 
-    sorted_hw_ids = sorted(raw_cores, key=lambda hid: (raw_cores[hid][0] or 0, hid))
+    sorted_keys = sorted(raw_cores, key=lambda key: (key[0] or 0, key[1]))
     cores: list[PhysicalCore] = []
-    for idx, hid in enumerate(sorted_hw_ids):
-        ccd_id, cpus = raw_cores[hid]
+    for idx, (ccd_id, hid) in enumerate(sorted_keys):
+        cpus = raw_cores[(ccd_id, hid)]
         cpus.sort()
         cores.append(
             PhysicalCore(
@@ -82,7 +82,10 @@ def discover_topology(sysfs_root: str = "/sys/devices/system/cpu") -> list[Physi
             ccd_perfs.setdefault(c.ccd_id, set()).add(c.cppc_perf)
     ranks = {ccd: {p: r + 1 for r, p in enumerate(sorted(perfs, reverse=True))} for ccd, perfs in ccd_perfs.items()}
 
-    return [dataclasses.replace(c, pref_rank=ranks.get(c.ccd_id, {}).get(c.cppc_perf)) for c in cores]
+    return [
+        dataclasses.replace(c, pref_rank=ranks.get(c.ccd_id, {}).get(c.cppc_perf) if c.cppc_perf is not None else None)
+        for c in cores
+    ]
 
 
 def parse_core_selection(selection_str: str, available_cores: list[PhysicalCore]) -> list[PhysicalCore]:
@@ -98,6 +101,8 @@ def parse_core_selection(selection_str: str, available_cores: list[PhysicalCore]
     if not parts:
         raise ValueError(f"Empty core selection string: '{selection_str}'")
 
+    core_map = {c.core_idx: c for c in available_cores}
+    available_range = f"0-{len(available_cores) - 1}" if available_cores else "none"
     selected_indices: set[int] = set()
     for part in parts:
         start_str, sep, end_str = part.partition("-")
@@ -108,12 +113,12 @@ def parse_core_selection(selection_str: str, available_cores: list[PhysicalCore]
             raise ValueError(f"Invalid core selection: '{part}'") from exc
         if start > end:
             raise ValueError(f"Invalid core range bounds: '{part}'")
+        if end - start > len(core_map) + 1024:
+            raise ValueError(f"Core range '{part}' out of bounds in '{selection_str}'. Available: {available_range}")
         selected_indices.update(range(start, end + 1))
 
-    core_map = {c.core_idx: c for c in available_cores}
     unknown = sorted(selected_indices - core_map.keys())
     if unknown:
-        available_range = f"0-{len(available_cores) - 1}" if available_cores else "none"
         raise ValueError(f"Unknown core indices {unknown} in '{selection_str}'. Available: {available_range}")
 
     return [core_map[i] for i in sorted(selected_indices)]

@@ -95,6 +95,8 @@ class ZenTunerOrchestrator:
             raise ValueError(f"Unknown hyperthreading mode '{hyperthreading_mode}'")
         if target_iterations < 1:
             raise ValueError(f"Target iterations must be at least 1: {target_iterations}")
+        if cycles < 0:
+            raise ValueError(f"Cycles must not be negative: {cycles}")
 
         self.presenter.on_session_start(SessionInfo(
             profile=" / ".join(e.profile for e in self.engines),
@@ -131,6 +133,8 @@ class ZenTunerOrchestrator:
         continue_on_error: bool,
         context: RunContext,
     ) -> None:
+        if not selected_cores:
+            return
         cycle_num = 1
         while not self.cancel.is_set():
             if all(self.stats[c.core_idx].failures > 0 for c in selected_cores):
@@ -173,13 +177,14 @@ class ZenTunerOrchestrator:
         cpus = core.logical_cpus
         if mode == "off" or len(cpus) == 1:
             return [cpus[0]], f"1T (CPU {cpus[0]})"
+        all_label = f"{len(cpus)}T (CPUs {'+'.join(map(str, cpus))})"
         if mode == "on":
-            return cpus, f"2T (CPUs {cpus[0]}+{cpus[1]})"
+            return cpus, all_label
 
         phase = (cycle_num - 1) % 3
         if phase < 2:
             return [cpus[phase]], f"Phase {phase + 1}/3: 1T (CPU {cpus[phase]})"
-        return cpus, f"Phase 3/3: 2T (CPUs {cpus[0]}+{cpus[1]})"
+        return cpus, f"Phase 3/3: {all_label}"
 
     def _accumulate_stats(self, core_idx: int, result: RunResult, cycle_num: int, runner_name: str) -> None:
         if result.status == RunStatus.INTERRUPTED:

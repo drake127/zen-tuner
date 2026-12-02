@@ -6,7 +6,9 @@ itself writes messages only to the session log file and prints just the final su
 
 from dataclasses import dataclass
 import sys
+import threading
 import time
+from typing import Self
 
 from lib.models import (
     STRETCH_THRESHOLD_MHZ,
@@ -55,8 +57,9 @@ class Presenter:
         self.current_samples: list[TelemetrySample] = []
         self.ht_label = ""
         self.core_start_time = 0.0
+        self._state_lock = threading.Lock()
 
-    def __enter__(self) -> "Presenter":
+    def __enter__(self) -> Self:
         self.start()
         return self
 
@@ -76,8 +79,20 @@ class Presenter:
     @property
     def current_stretch_mhz(self) -> float | None:
         """Median clock drop of the run in progress, or None before the first loaded sample."""
-        summary = TelemetrySummary.from_samples(self.current_samples)
+        with self._state_lock:
+            samples = list(self.current_samples)
+        summary = TelemetrySummary.from_samples(samples)
         return summary.stretch_mhz if summary else None
+
+    def active_run_state(self) -> tuple[PhysicalCore | None, str, float, float | None]:
+        """Returns a consistent snapshot of (current_core, ht_label, core_start_time, current_stretch_mhz)."""
+        with self._state_lock:
+            core = self.current_core
+            ht_label = self.ht_label
+            start_time = self.core_start_time
+            samples = list(self.current_samples)
+        summary = TelemetrySummary.from_samples(samples)
+        return core, ht_label, start_time, (summary.stretch_mhz if summary else None)
 
     def _emit(self, text: str, tone: Tone = Tone.DEFAULT) -> None:
         if self.logger:
@@ -97,7 +112,8 @@ class Presenter:
         )
 
     def on_telemetry_sample(self, sample: TelemetrySample) -> None:
-        self.current_samples.append(sample)
+        with self._state_lock:
+            self.current_samples.append(sample)
         if sample.stretch_mhz >= STRETCH_THRESHOLD_MHZ:
             drop_pct = sample.stretch_mhz / sample.target_mhz * 100.0
             self._event(
@@ -124,10 +140,11 @@ class Presenter:
         self._emit(f"▶ Starting Cycle {cycle_num}{total} [{runner_name}]", Tone.HEADER)
 
     def on_core_start(self, cycle_num: int, core: PhysicalCore, ht_label: str) -> None:
-        self.current_core = core
-        self.current_samples = []
-        self.ht_label = ht_label
-        self.core_start_time = time.monotonic()
+        with self._state_lock:
+            self.current_samples = []
+            self.ht_label = ht_label
+            self.core_start_time = time.monotonic()
+            self.current_core = core
         self._emit(
             f"┌── [{get_iso_timestamp()}] [Cycle {cycle_num}] Testing Core {core.core_idx} ({ccd_label(core)}) - {ht_label}",
             Tone.ACTIVE,
@@ -140,7 +157,8 @@ class Presenter:
         )
 
     def on_core_result(self, core: PhysicalCore, result: RunResult) -> None:
-        self.current_core = None
+        with self._state_lock:
+            self.current_core = None
         prefix = f"└── [{get_iso_timestamp()}] Core {core.core_idx}"
         if result.status == RunStatus.INTERRUPTED:
             self._emit(f"{prefix} INTERRUPTED (Cancelled by user)", Tone.WARN)
@@ -158,7 +176,7 @@ class Presenter:
         self.close()
         co_offsets = self.smu_monitor.co_offsets_by_core() if self.smu_monitor and self.smu_monitor.is_available() else {}
         colored = sys.stdout.isatty()
-        for line in [""] + render_summary(cores, stats, co_offsets, mce_events) + [""]:
+        for line in ["", *render_summary(cores, stats, co_offsets, mce_events), ""]:
             if self.logger:
                 self.logger.write(line)
             print(line if colored else strip_ansi(line))
@@ -167,8 +185,18 @@ class Presenter:
 class ConsolePresenter(Presenter):
     """Line-oriented presenter for non-interactive output (pipes, redirected stdout)."""
 
+    def __init__(
+        self,
+        all_cores: list[PhysicalCore],
+        logger: Logger | None = None,
+        smu_monitor: RyzenSmuMonitor | None = None,
+    ):
+        super().__init__(all_cores, logger=logger, smu_monitor=smu_monitor)
+        self._print_lock = threading.Lock()
+
     def _emit(self, text: str, tone: Tone = Tone.DEFAULT) -> None:
         super()._emit(text, tone)
         if sys.stdout.isatty() and ANSI_TONES[tone]:
             text = f"{ANSI_TONES[tone]}{text}{RESET}"
-        print(text, flush=True)
+        with self._print_lock:
+            print(text, flush=True)

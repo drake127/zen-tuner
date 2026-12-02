@@ -13,6 +13,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from lib.smu import RyzenSmuMonitor
 from lib.ui import BOLD, CYAN, DIM, GREEN, RED, RESET, YELLOW
+from lib.views import Column, fmt_co, header_line, join_cells
+
+SMU_COLUMNS: tuple[Column, ...] = (
+    Column("Core", 5, "<"), Column("Voltage", 9), Column("Power", 8), Column("Temp", 8), Column("CO", 5),
+    Column("Target", 10), Column("Eff MHz", 10), Column("C0 %", 8), Column("C1 %", 8), Column("C6 %", 8),
+)
 
 
 def print_snapshot(snap) -> None:
@@ -20,19 +26,15 @@ def print_snapshot(snap) -> None:
     print(f"\n{BOLD}{CYAN}=== AMD Ryzen SMU PM Table (Version: 0x{snap.pm_version:06X}) ==={RESET}")
     print(f"Socket Power: {pkg.socket_power_w:.2f} W | Package Temp: {pkg.package_temp_c:.1f} °C")
 
-    ppt_pct = (pkg.ppt_w / pkg.ppt_limit_w * 100.0) if pkg.ppt_limit_w > 0 else 0.0
-    tdc_pct = (pkg.tdc_a / pkg.tdc_limit_a * 100.0) if pkg.tdc_limit_a > 0 else 0.0
-    edc_pct = (pkg.edc_a / pkg.edc_limit_a * 100.0) if pkg.edc_limit_a > 0 else 0.0
+    def pct(value: float, limit: float) -> float:
+        return value / limit * 100.0 if limit > 0 else 0.0
 
     print(
-        f"PPT: {pkg.ppt_w:6.2f} W / {pkg.ppt_limit_w:6.2f} W ({ppt_pct:5.1f}%) | "
-        f"TDC: {pkg.tdc_a:5.1f} A / {pkg.tdc_limit_a:5.1f} A ({tdc_pct:5.1f}%) | "
-        f"EDC: {pkg.edc_a:5.1f} A / {pkg.edc_limit_a:5.1f} A ({edc_pct:5.1f}%)"
+        f"PPT: {pkg.ppt_w:6.2f} W / {pkg.ppt_limit_w:6.2f} W ({pct(pkg.ppt_w, pkg.ppt_limit_w):5.1f}%) | "
+        f"TDC: {pkg.tdc_a:5.1f} A / {pkg.tdc_limit_a:5.1f} A ({pct(pkg.tdc_a, pkg.tdc_limit_a):5.1f}%) | "
+        f"EDC: {pkg.edc_a:5.1f} A / {pkg.edc_limit_a:5.1f} A ({pct(pkg.edc_a, pkg.edc_limit_a):5.1f}%)"
     )
-    hdr = (
-        f"{'Core':<5} {'Voltage':>9} {'Power':>8} {'Temp':>8} {'CO':>5} "
-        f"{'Target':>10} {'Eff MHz':>10} {'C0 %':>8} {'C1 %':>8} {'C6 %':>8}"
-    )
+    hdr = header_line(SMU_COLUMNS)
     divider = "-" * len(hdr)
     print(divider)
     print(hdr)
@@ -51,30 +53,24 @@ def print_snapshot(snap) -> None:
             print(f"{CYAN}{BOLD}{ccd_hdr}{'-' * (len(hdr) - len(ccd_hdr))}{RESET}")
 
         if not c.is_enabled or c.core_idx is None:
-            dis_txt = (
-                f"{'-':<5s} {'--':>9s} {'--':>8s} {'--':>8s} {'--':>5s} "
-                f"{'--':>10s} {'--':>10s} {'--':>8s} {'--':>8s} {'--':>8s}"
-            )
-            print(f"{DIM}{dis_txt}{RESET}")
+            print(f"{DIM}{join_cells(SMU_COLUMNS, {'Core': '-'})}{RESET}")
         else:
             c0_col = GREEN if c.c0_pct > 50.0 else (YELLOW if c.c0_pct > 5.0 else RESET)
             c1_col = YELLOW if c.c1_pct > 50.0 else RESET
             c6_col = DIM if c.c6_pct > 50.0 else RESET
-            co_str = f"{c.co_offset:+d}" if c.co_offset is not None else "--"
-            v_str = f"{c.voltage_v:6.4f} V"
-            p_str = f"{c.power_w:5.2f} W"
-            t_str = f"{c.temp_c:4.1f} °C"
-            f_str = f"{c.frequency_mhz:5.0f} MHz"
-            eff_str = f"{c.effective_mhz:5.0f} MHz"
+            base = join_cells(SMU_COLUMNS[:7], {
+                "Core": str(c.core_idx),
+                "Voltage": f"{c.voltage_v:6.4f} V",
+                "Power": f"{c.power_w:5.2f} W",
+                "Temp": f"{c.temp_c:4.1f} °C",
+                "CO": fmt_co(c.co_offset),
+                "Target": f"{c.frequency_mhz:5.0f} MHz",
+                "Eff MHz": f"{c.effective_mhz:5.0f} MHz",
+            })
             c0_str = f"{c.c0_pct:5.1f} %"
             c1_str = f"{c.c1_pct:5.1f} %"
             c6_str = f"{c.c6_pct:5.1f} %"
-            row_txt = (
-                f"{c.core_idx:<5d} {v_str:>9s} {p_str:>8s} {t_str:>8s} {co_str:>5s} "
-                f"{f_str:>10s} {eff_str:>10s} "
-                f"{c0_col}{c0_str:>8s}{RESET} {c1_col}{c1_str:>8s}{RESET} {c6_col}{c6_str:>8s}{RESET}"
-            )
-            print(row_txt)
+            print(f"{base} {c0_col}{c0_str:>8s}{RESET} {c1_col}{c1_str:>8s}{RESET} {c6_col}{c6_str:>8s}{RESET}")
     print(divider)
 
 
@@ -84,8 +80,10 @@ def main() -> None:
     parser.add_argument("--interval", type=float, default=1.0, help="Polling interval in seconds (default: 1.0)")
     parser.add_argument("--cores", type=int, default=None, help="Number of enabled physical cores (default: auto-detect)")
     args = parser.parse_args()
+    if args.interval <= 0:
+        parser.error("--interval must be positive")
 
-    with RyzenSmuMonitor(core_count=args.cores) as mon:
+    with RyzenSmuMonitor(core_count=args.cores, min_interval=min(0.25, args.interval)) as mon:
         if not os.path.isfile(mon.pm_path):
             print(f"{BOLD}{RED}[ERROR] ryzen_smu kernel driver interface not found!{RESET}")
             print(f"Path '{mon.pm_path}' is not accessible.")
@@ -108,7 +106,7 @@ def main() -> None:
                     sys.exit(1)
 
                 if args.loop:
-                    os.system("clear")
+                    print("\033[2J\033[H", end="", flush=True)
                 print_snapshot(snap)
 
                 if not args.loop:
@@ -120,4 +118,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

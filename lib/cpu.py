@@ -17,7 +17,7 @@ def detect_cpu_instruction_sets(cpuinfo_path: str = "/proc/cpuinfo") -> frozense
     """
     supported: set[str] = set()
     try:
-        with open(cpuinfo_path, "r", encoding="utf-8") as f:
+        with open(cpuinfo_path, encoding="utf-8") as f:
             for line in f:
                 if line.startswith(("flags", "Features")):
                     _, _, value = line.partition(":")

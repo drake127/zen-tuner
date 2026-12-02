@@ -215,3 +215,21 @@ def test_co_offsets_by_core_uses_slot_mapping(smu_sysfs):
     # Offsets are read once for all 16 slots and cached
     mon.read_snapshot()
     assert mon._read_co_offset.call_count == 16
+
+
+def test_pm_table_sanitizes_nan_values():
+    buf = pm_buffer({217: 1.0, 185: float("nan"), 201: float("inf"), 249: 4.5, 265: 4.5})
+    snapshot = parse_pm_table_buffer(PM_VER_ZEN3_VERMEER_1, buf, core_count=1)
+    assert snapshot.cores[0].voltage_v == 0.0
+    assert snapshot.cores[0].temp_c == 0.0
+
+
+def test_send_smu_command_aborts_when_mailbox_stays_busy(tmp_path):
+    mp1 = tmp_path / "mp1_smu_cmd"
+    args = tmp_path / "smu_args"
+    mp1.write_bytes(struct.pack("<I", 0))  # 0 = busy
+    args.write_bytes(b"\xaa" * 24)
+    mon = RyzenSmuMonitor(sysfs_dir=str(tmp_path))
+    assert mon._send_smu_command(MP1_ZEN3_GET_DLDO_PSM_MARGIN, 0, timeout_s=0.01) is None
+    # Busy mailbox must not have its arguments overwritten
+    assert args.read_bytes() == b"\xaa" * 24
