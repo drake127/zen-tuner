@@ -3,6 +3,9 @@
 %:
 	dh $@
 
+override_dh_auto_build:
+	@:
+
 override_dh_auto_test:
 ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
 	pytest -v
@@ -23,4 +26,4 @@ override_dh_makeshlibs:
 	@:
 
 override_dh_shlibdeps:
-	dh_shlibdeps -l$(CURDIR)/debian/zen-tuner/usr/lib/zen-tuner/contrib/prime95
+	dh_shlibdeps -Xlibgmp

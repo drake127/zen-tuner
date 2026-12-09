@@ -3,7 +3,9 @@ LIBDIR ?= $(PREFIX)/lib/zen-tuner
 BINDIR ?= $(PREFIX)/bin
 INSTALL_CONTRIB ?= 1
 
-.PHONY: install test
+.PHONY: all install test
+
+all:
 
 install:
 	install -d "$(DESTDIR)$(LIBDIR)" "$(DESTDIR)$(BINDIR)"

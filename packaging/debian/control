@@ -4,6 +4,7 @@ Priority: optional
 Maintainer: Emanuel Komínek <drake127@planescape.cz>
 Build-Depends:
  debhelper-compat (= 13),
+ libgmp10,
  python3 (>= 3.12),
  python3-pytest,
 Standards-Version: 4.7.0
