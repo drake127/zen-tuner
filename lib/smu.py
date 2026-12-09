@@ -8,6 +8,7 @@ Data sources & hardware offset references:
 - ryzen_smu by Leonardo Gates (leogx9r)
 """
 
+from collections.abc import Callable
 import contextlib
 from dataclasses import dataclass, replace
 import math
@@ -196,18 +197,15 @@ def parse_pm_table_buffer(
     version: int,
     raw_bytes: bytes,
     core_count: int | None = None,
-    co_offsets: dict[int, int] | None = None,
+    co_offsets: dict[int, int] | Callable[[list[int]], dict[int, int]] | None = None,
 ) -> SmuSnapshot | None:
     """
     Parses raw PM table bytes into a structured SmuSnapshot.
     Enabled physical core slots are detected by a non-zero FIT or IDDMAX limit; fused-off slots are skipped when
-    numbering cores, matching the Linux core order. co_offsets are keyed by physical slot index.
+    numbering cores, matching the Linux core order. co_offsets (or a callback given enabled slots) are keyed by slot.
     """
     offsets = get_smu_table_offsets(version)
-    if not offsets:
-        return None
-
-    if len(raw_bytes) < (offsets.core_cc6 + PM_TABLE_CORE_SLOTS) * 4:
+    if not offsets or len(raw_bytes) < (offsets.core_cc6 + PM_TABLE_CORE_SLOTS) * 4:
         return None
 
     def f(index: int | None) -> float:
@@ -219,13 +217,12 @@ def parse_pm_table_buffer(
         enabled_slots = [
             s for s in range(PM_TABLE_CORE_SLOTS) if f(offsets.core_fit + s) > 0.0 or f(offsets.core_iddmax + s) > 0.0
         ]
-
     # Tables without FIT/IDDMAX limits (Zen 1) or synthetic buffers: assume slots are populated in order
     if not enabled_slots:
         enabled_slots = list(range(min(core_count or PM_TABLE_CORE_SLOTS, PM_TABLE_CORE_SLOTS)))
-
     if core_count is not None:
         enabled_slots = enabled_slots[:core_count]
+    co_map = co_offsets(enabled_slots) if callable(co_offsets) else co_offsets
 
     package = PackageSmuMetrics(
         socket_power_w=f(offsets.socket_power),
@@ -269,7 +266,7 @@ def parse_pm_table_buffer(
             c0_pct=f(offsets.core_c0 + slot_idx),
             c1_pct=f(offsets.core_cc1 + slot_idx),
             c6_pct=f(offsets.core_cc6 + slot_idx),
-            co_offset=co_offsets.get(slot_idx) if co_offsets else None,
+            co_offset=co_map.get(slot_idx) if co_map else None,
         )
         cores[core_idx] = m
         slots.append(m)
@@ -300,8 +297,8 @@ class RyzenSmuMonitor:
         self._cached_at = 0.0
 
     def is_available(self) -> bool:
-        """Returns True if the ryzen_smu driver is loaded and exposes a supported PM table."""
-        return os.path.isfile(self.pm_path) and self.layout is not None
+        """Returns True if the ryzen_smu driver is loaded, readable, and exposes a supported PM table."""
+        return os.access(self.pm_path, os.R_OK) and self.layout is not None
 
     def get_pm_version(self) -> int | None:
         """Reads the 32-bit PM table version from sysfs once."""
@@ -335,7 +332,7 @@ class RyzenSmuMonitor:
 
     def _send_smu_command(self, op: int, *args: int, timeout_s: float = 0.2) -> tuple[int, ...] | None:
         """Sends an MP1 mailbox command (up to 6 arguments) and returns the response arguments. Caller holds _lock."""
-        if not (os.path.isfile(self.mp1_path) and os.path.isfile(self.smu_args_path)):
+        if not (os.access(self.mp1_path, os.R_OK | os.W_OK) and os.access(self.smu_args_path, os.R_OK | os.W_OK)):
             return None
         payload = list(args) + [0] * (6 - len(args))
         try:
@@ -367,10 +364,10 @@ class RyzenSmuMonitor:
         val = resp[0] - 0x100000000 if resp[0] > 0x7FFFFFFF else resp[0]
         return val if -100 <= val <= 100 else None
 
-    def _read_co_offsets_locked(self) -> dict[int, int]:
+    def _read_co_offsets_locked(self, enabled_slots: list[int]) -> dict[int, int]:
         if self._co_offsets is None:
             self._co_offsets = {}
-            for slot in range(PM_TABLE_CORE_SLOTS):
+            for slot in enabled_slots:
                 val = self._read_co_offset(slot)
                 if val is not None:
                     self._co_offsets[slot] = val
@@ -394,8 +391,9 @@ class RyzenSmuMonitor:
                 return None
             if not raw:
                 return None
-            snapshot = parse_pm_table_buffer(version, raw, core_count=self.core_count,
-                                             co_offsets=self._read_co_offsets_locked())
+            snapshot = parse_pm_table_buffer(
+                version, raw, core_count=self.core_count, co_offsets=self._read_co_offsets_locked
+            )
             self._cached_snapshot = snapshot
             self._cached_at = now
             return snapshot

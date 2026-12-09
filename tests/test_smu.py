@@ -2,6 +2,7 @@
 Unit tests for AMD Ryzen SMU PM table parser and RyzenSmuMonitor.
 """
 
+import os
 import struct
 from unittest.mock import MagicMock
 
@@ -192,9 +193,31 @@ def test_co_offsets_by_core_uses_slot_mapping(smu_sysfs):
     mon = RyzenSmuMonitor(sysfs_dir=smu_sysfs(PM_VER_ZEN3_VERMEER_1, ZEN3_V1_BUFFER), core_count=2)
     mon._read_co_offset = MagicMock(side_effect=lambda slot: {0: -20, 1: -15}.get(slot))
     assert mon.co_offsets_by_core() == {0: -20, 1: -15}
-    # Offsets are read once for all 16 slots and cached
+    # Offsets are read once for the active slots and cached
     mon.read_snapshot()
-    assert mon._read_co_offset.call_count == 16
+    assert mon._read_co_offset.call_count == 2
+
+
+def test_co_offsets_skip_fused_off_slots(smu_sysfs):
+    buf = pm_buffer({217: 1.0, 218: 1.0, 220: 1.0})
+    mon = RyzenSmuMonitor(sysfs_dir=smu_sysfs(PM_VER_ZEN3_VERMEER_1, buf), core_count=3)
+    probed = []
+    mon._read_co_offset = lambda slot: probed.append(slot) or -10 - slot
+    assert mon.co_offsets_by_core() == {0: -10, 1: -11, 2: -13}
+    assert probed == [0, 1, 3]
+
+
+def test_unreadable_pm_table_is_unavailable(smu_sysfs, tmp_path):
+    if os.geteuid() == 0:
+        pytest.skip("root bypasses chmod 000")
+    sysfs_dir = smu_sysfs(PM_VER_ZEN3_VERMEER_1, ZEN3_V1_BUFFER)
+    pm_path = tmp_path / "pm_table"
+    pm_path.chmod(0o000)
+    try:
+        with RyzenSmuMonitor(sysfs_dir=sysfs_dir) as mon:
+            assert not mon.is_available()
+    finally:
+        pm_path.chmod(0o644)
 
 
 def test_pm_table_sanitizes_nan_values():
