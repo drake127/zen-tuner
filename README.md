@@ -44,10 +44,6 @@ zen-tuner/
 │   ├── base.py                   # StressRunner plugin interface, OutputParser, process supervision
 │   ├── prime95.py                # Prime95 (mprime) implementation & FFT profiles
 │   └── y_cruncher.py             # y-cruncher implementation & algorithm profiles
-├── tools/                        # Standalone diagnostic utilities
-│   ├── check_smu.py              # AMD Ryzen SMU telemetry & PBO limits inspector
-│   ├── show_topology.py          # CPU topology and CCD inspector
-│   └── check_stretching.py       # Live SMU clock stretching inspector
 ├── tests/                        # Automated pytest suite (no stress engine is run)
 │   ├── conftest.py
 │   ├── test_cpu.py
@@ -168,18 +164,6 @@ Exit codes: `0` no core failed, `1` at least one core failed or a startup error 
 | `--yc-algorithms` | `str` | `breadpit` | y-cruncher algorithm preset (`breadpit`, `fast`, `all`) or comma-separated list of `BKT`, `BBP`, `SFTv4`, `SNT`, `SVT`, `FFTv4`, `NTT63`, `N63`, `VSTv3`, `VT3`. |
 | `--yc-memory` | `int` | `0` | Memory allocation in MB for y-cruncher (`0` = auto in-cache allocation). |
 | `--yc-test-time` | `str` | `60s` | Duration per y-cruncher algorithm in whole seconds (e.g. `30`, `60s`, `2m`). |
-
-### Diagnostic Tools
-```bash
-# Inspect Ryzen SMU PM Table telemetry, voltages, and PBO limits
-sudo ./tools/check_smu.py --loop
-
-# Inspect CPU topology, CCD mapping, and physical cores
-./tools/show_topology.py
-
-# Live SMU clock stretching telemetry of physical core 0 (requires ryzen_smu)
-sudo ./tools/check_stretching.py --core 0 --duration 10
-```
 
 ---
 

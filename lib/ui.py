@@ -9,16 +9,8 @@ import re
 import threading
 from typing import Self
 
-# ANSI Color codes
-BOLD = "\033[1m"
-DIM = "\033[2m"
-RED = "\033[31m"
-GREEN = "\033[32m"
-YELLOW = "\033[33m"
-MAGENTA = "\033[35m"
-CYAN = "\033[36m"
-WHITE = "\033[37m"
-RESET = "\033[0m"
+_BOLD = "\033[1m"
+_RESET = "\033[0m"
 
 ANSI_ESCAPE_RE = re.compile(r"\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\))")
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
@@ -38,21 +30,21 @@ class Tone(StrEnum):
 
 ANSI_TONES: dict[Tone, str] = {
     Tone.DEFAULT: "",
-    Tone.PASS: GREEN,
-    Tone.FAIL: RED,
-    Tone.WARN: YELLOW,
-    Tone.ACTIVE: CYAN,
-    Tone.HEADER: MAGENTA,
-    Tone.DISABLED: DIM,
-    Tone.SILVER: WHITE,
+    Tone.PASS: "\033[32m",
+    Tone.FAIL: "\033[31m",
+    Tone.WARN: "\033[33m",
+    Tone.ACTIVE: "\033[36m",
+    Tone.HEADER: "\033[35m",
+    Tone.DISABLED: "\033[2m",
+    Tone.SILVER: "\033[37m",
 }
 
 
 def style_ansi(text: str, tone: Tone | None, bold: bool = False) -> str:
     """Applies ANSI colour/bold styling for a semantic Tone."""
     color = ANSI_TONES.get(tone, "") if tone is not None else ""
-    prefix = (BOLD if bold else "") + color
-    return f"{prefix}{text}{RESET}" if prefix else text
+    prefix = (_BOLD if bold else "") + color
+    return f"{prefix}{text}{_RESET}" if prefix else text
 
 
 def strip_ansi(text: str) -> str:
