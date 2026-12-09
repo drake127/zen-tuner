@@ -11,7 +11,6 @@ import pytest
 
 from lib.smu import (
     MP1_ZEN3_GET_DLDO_PSM_MARGIN,
-    PM_VER_ZEN1_GENERIC,
     PM_VER_ZEN2_MATISSE,
     PM_VER_ZEN3_VERMEER_1,
     PM_VER_ZEN3_VERMEER_2,

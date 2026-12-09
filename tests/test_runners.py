@@ -238,7 +238,7 @@ def test_main_exit_codes_cycle_and_curses_fallback(tmp_path, monkeypatch, capsys
         "run",
         lambda self, **_kw: {0: CoreStats(failed_runs=(FailedRun(1, "prime95", make_result(RunStatus.ERROR)),))},
     )
-    monkeypatch.setattr(sys, "argv", ["zen_tuner.py"])
+    monkeypatch.setattr(sys, "argv", ["zen_tuner.py", "--log-dir", str(tmp_path)])
     assert zen_tuner.main() == 1
     assert "falling back to plain output" in capsys.readouterr().err
 
@@ -291,10 +291,10 @@ def test_y_cruncher_config(tmp_path):
         assert f'"{algo}"' in content
 
     # Auto in-cache memory sizing for 1T vs 2T
-    cfg_1t = YCruncherRunner.write_config(str(tmp_path), [0], YC_PARAMS)
-    assert f"TotalMemory : {DEFAULT_MEMORY_1T}" in open(cfg_1t, encoding="utf-8").read()
-    cfg_2t = YCruncherRunner.write_config(str(tmp_path), [0, 12], YC_PARAMS)
-    assert f"TotalMemory : {DEFAULT_MEMORY_2T}" in open(cfg_2t, encoding="utf-8").read()
+    for cpus, expected_mem in (([0], DEFAULT_MEMORY_1T), ([0, 12], DEFAULT_MEMORY_2T)):
+        cfg = YCruncherRunner.write_config(str(tmp_path), cpus, YC_PARAMS)
+        with open(cfg, encoding="utf-8") as f:
+            assert f"TotalMemory : {expected_mem}" in f.read()
 
 
 def test_runners_prepare_commands(tmp_path):
