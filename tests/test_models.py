@@ -96,6 +96,6 @@ def test_run_result_passed_follows_status():
 
 
 def test_test_request_defaults():
-    req = TestRequest(cpus=[0, 12])
+    req = TestRequest(cpus=[0, 12], parameters=None)
     assert req.target_iterations == 1
     assert req.core_idx is None

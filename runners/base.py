@@ -9,7 +9,7 @@ import argparse
 import codecs
 from collections import deque
 import contextlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import math
 import os
 from pathlib import Path
@@ -20,15 +20,13 @@ import shutil
 import signal
 import subprocess
 import tempfile
-import threading
 import time
 from typing import Any, ClassVar
 
-from lib.events import NullListener, TestEventListener
+from lib.events import Engine, RunContext, TestEventListener  # noqa: F401
 from lib.models import RunResult, RunStatus, TestRequest
 from lib.monitors import CoreTelemetryMonitor
 from lib.sched import inherited_scheduling
-from lib.smu import RyzenSmuMonitor
 from lib.ui import strip_ansi
 
 REPO_ROOT = str(Path(__file__).resolve().parent.parent)
@@ -39,14 +37,6 @@ DRAIN_TIMEOUT_S = 1.0
 OUTPUT_HISTORY_LINES = 5000
 
 LINE_SPLIT_PATTERN = re.compile(r"[\r\n]+")
-
-
-@dataclass
-class RunContext:
-    """Environment of a single test run: event sink, cancellation token and optional SMU telemetry source."""
-    listener: TestEventListener = field(default_factory=NullListener)
-    cancel: threading.Event = field(default_factory=threading.Event)
-    smu_monitor: RyzenSmuMonitor | None = None
 
 
 class RunnerUnavailableError(RuntimeError):
@@ -168,7 +158,7 @@ class _Supervision:
     killed: bool = False
 
 
-class StressRunner(abc.ABC):
+class StressRunner[P](abc.ABC):
     """
     Base class for stress test execution engines.
     Subclasses describe how to configure and launch the engine (_prepare) and how to interpret its output
@@ -210,14 +200,14 @@ class StressRunner(abc.ABC):
         """Validates runner CLI args, returning (parameters, profile description). Raises ValueError on bad input."""
 
     @abc.abstractmethod
-    def _prepare(self, request: TestRequest, work_dir: str) -> list[str]:
+    def _prepare(self, request: TestRequest[P], work_dir: str) -> list[str]:
         """Writes engine configuration into work_dir and returns the command line to execute."""
 
     @abc.abstractmethod
-    def _create_parser(self, request: TestRequest, work_dir: str, listener: TestEventListener) -> OutputParser:
+    def _create_parser(self, request: TestRequest[P], work_dir: str, listener: TestEventListener) -> OutputParser:
         """Creates the output parser for one run."""
 
-    def run_test(self, request: TestRequest, context: RunContext | None = None) -> RunResult:
+    def run_test(self, request: TestRequest[P], context: RunContext | None = None) -> RunResult:
         """Executes one stress run on the requested logical CPUs and returns its classified result."""
         if not self.is_available():
             raise RunnerUnavailableError(f"{self.name} binary is not available")
@@ -275,7 +265,7 @@ class StressRunner(abc.ABC):
         self,
         cmd: list[str],
         work_dir: str,
-        request: TestRequest,
+        request: TestRequest[P],
         context: RunContext,
         parser: OutputParser,
         telemetry: CoreTelemetryMonitor | None,
@@ -349,11 +339,3 @@ class StressRunner(abc.ABC):
         return RunStatus.UNVERIFIED, (
             f"Process ended after {parser.completed_iterations} of {parser.target_iterations} verified iterations"
         )
-
-
-@dataclass(frozen=True)
-class Engine:
-    """A stress runner paired with its validated parameters."""
-    runner: StressRunner
-    parameters: Any
-    profile: str

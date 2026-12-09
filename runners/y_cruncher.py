@@ -88,7 +88,7 @@ class YCruncherOutputParser(OutputParser):
             self.step_verified(m.group(1), (self.steps_verified + 1) % self.algorithm_count == 0)
 
 
-class YCruncherRunner(StressRunner):
+class YCruncherRunner(StressRunner[YCruncherParams]):
     """y-cruncher stress test runner implementation."""
 
     name = "y-cruncher"
@@ -172,11 +172,12 @@ class YCruncherRunner(StressRunner):
             f.write(cfg_content)
         return cfg_path
 
-    def _prepare(self, request: TestRequest, work_dir: str) -> list[str]:
+    def _prepare(self, request: TestRequest[YCruncherParams], work_dir: str) -> list[str]:
         assert self.binary is not None
         cfg_path = self.write_config(work_dir, request.cpus, request.parameters)
         return [self.binary, "pause:-2", "skip-warnings", "colors:0", "status:none", "config", cfg_path]
 
-    def _create_parser(self, request: TestRequest, work_dir: str, listener: TestEventListener) -> OutputParser:
-        params: YCruncherParams = request.parameters
-        return YCruncherOutputParser(len(params.algorithms), request.target_iterations, listener)
+    def _create_parser(
+        self, request: TestRequest[YCruncherParams], work_dir: str, listener: TestEventListener
+    ) -> OutputParser:
+        return YCruncherOutputParser(len(request.parameters.algorithms), request.target_iterations, listener)

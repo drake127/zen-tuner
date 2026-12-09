@@ -11,6 +11,7 @@ import curses
 import datetime
 import os
 import sys
+from typing import Any
 
 from lib.orchestrator import HYPERTHREADING_MODES, ZenTunerOrchestrator
 from lib.presenter import ConsolePresenter
@@ -19,8 +20,6 @@ from lib.topology import TopologyError, discover_topology, parse_core_selection
 from lib.tui import CursesPresenter
 from lib.ui import Logger
 from runners import RUNNER_CLASSES, Engine, get_runner
-
-CYCLE_RUNNERS = ("prime95", "y-cruncher")
 
 
 def positive_int(value: str) -> int:
@@ -92,8 +91,8 @@ def main() -> int:
 
     try:
         selected_cores = parse_core_selection(args.cores, all_cores)
-        runner_names = CYCLE_RUNNERS if args.runner == "cycle" else (args.runner,)
-        engines = []
+        runner_names = tuple(RUNNER_CLASSES) if args.runner == "cycle" else (args.runner,)
+        engines: list[Engine[Any]] = []
         for name in runner_names:
             runner = get_runner(name)
             parameters, profile = runner.parse_parameters(args)

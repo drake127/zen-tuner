@@ -160,7 +160,7 @@ def test_telemetry_accumulates(two_cores):
     runner = MockRunner(results={(0, 12): lambda: next(results)})
     orch = ZenTunerOrchestrator([Engine(runner, None, "mock")], two_cores)
     for cycle in (1, 2, 3):
-        orch._accumulate_stats(0, runner.run_test(TestRequest(cpus=[0, 12])), cycle, "mock")
+        orch._accumulate_stats(0, runner.run_test(TestRequest(cpus=[0, 12], parameters=None)), cycle, "mock")
 
     st = orch.stats[0]
     assert (st.passes, st.failures, st.verified_iterations) == (2, 0, 2)
