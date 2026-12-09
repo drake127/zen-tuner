@@ -80,7 +80,7 @@ class CapturingPresenter(Presenter):
         super()._emit(text, tone)
         self.messages.append((text, tone))
 
-    def on_session_end(self, cores, stats, mce_events) -> None:
+    def on_session_end(self, cores, stats, mce_events, co_offsets=None) -> None:
         self.session_end = (cores, stats, mce_events)
 
     def texts(self) -> list[str]:

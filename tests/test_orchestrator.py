@@ -224,14 +224,22 @@ def test_sched_rr_failure_is_announced(two_cores, monkeypatch):
 
 
 def test_stats_snapshot_is_immutable_across_accumulations(two_cores):
-    presenter = Presenter(two_cores)
-    orch = ZenTunerOrchestrator([Engine(MockRunner(), None, "mock")], two_cores, presenter=presenter)
-    orch._accumulate_stats(0, make_result(RunStatus.PASS, telemetry=make_summary(4850.0, 4850.0)), 1, "mock")
-    snap_before = presenter.ui_state()
-    orch._accumulate_stats(0, make_result(RunStatus.PASS, telemetry=make_summary(4850.0, 4765.0)), 2, "mock")
-    snap_after = presenter.ui_state()
-    assert len(snap_before.stats[0].runs_telemetry) == 1
-    assert len(snap_after.stats[0].runs_telemetry) == 2
+    presenter = CapturingPresenter(two_cores)
+    snapshots = []
+    results = iter([
+        make_result(RunStatus.PASS, telemetry=make_summary(4850.0, 4850.0)),
+        make_result(RunStatus.PASS, telemetry=make_summary(4850.0, 4765.0)),
+    ])
+    runner = MockRunner(
+        on_run=lambda req, ctx: snapshots.append(presenter.ui_state()),
+        results={(0, 12): lambda: next(results)},
+    )
+    orch = ZenTunerOrchestrator([Engine(runner, None, "mock")], two_cores, presenter=presenter,
+                                kmsg_path="/nonexistent/kmsg")
+    orch.run(selected_cores=[two_cores[0]], cycles=2)
+    assert len(snapshots[0].stats[0].runs_telemetry) == 0
+    assert len(snapshots[1].stats[0].runs_telemetry) == 1
+    assert len(presenter.ui_state().stats[0].runs_telemetry) == 2
 
 
 def test_stop_signals(two_cores):

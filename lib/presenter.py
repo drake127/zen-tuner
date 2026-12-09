@@ -20,9 +20,8 @@ from lib.models import (
     TelemetrySample,
     TelemetrySummary,
 )
-from lib.smu import RyzenSmuMonitor
 from lib.ui import Logger, Tone, get_iso_timestamp, strip_ansi, style_ansi
-from lib.views import ccd_label, describe_mce, render_summary
+from lib.views import FAILURE_OUTPUT_TAIL, ccd_label, describe_mce, render_summary
 
 
 @dataclass(frozen=True)
@@ -52,16 +51,10 @@ class Presenter:
     on_hardware_error may be called from the kernel monitor thread; all other events come from the main thread.
     """
 
-    def __init__(
-        self,
-        all_cores: list[PhysicalCore],
-        logger: Logger | None = None,
-        smu_monitor: RyzenSmuMonitor | None = None,
-    ):
+    def __init__(self, all_cores: list[PhysicalCore], logger: Logger | None = None):
         self.all_cores = all_cores
         self.core_by_idx = {c.core_idx: c for c in all_cores}
         self.logger = logger
-        self.smu_monitor = smu_monitor
         self.session = SessionInfo()
         self.stats: dict[int, CoreStats] = {c.core_idx: CoreStats() for c in all_cores}
         self.cycle_num = 1
@@ -83,11 +76,6 @@ class Presenter:
 
     def close(self) -> None:
         """Releases the output device; must be idempotent."""
-
-    def attach_stats(self, stats: dict[int, CoreStats]) -> None:
-        """Binds the statistics owned by the orchestrator for display."""
-        with self._state_lock:
-            self.stats = stats
 
     def ui_state(self) -> UiState:
         """Returns a consistent snapshot of session, active run, and per-core stats."""
@@ -131,9 +119,11 @@ class Presenter:
 
     # Orchestrator events
 
-    def on_session_start(self, session: SessionInfo) -> None:
+    def on_session_start(self, session: SessionInfo, stats: dict[int, CoreStats] | None = None) -> None:
         with self._state_lock:
             self.session = session
+            if stats is not None:
+                self.stats = stats
 
     def on_hardware_error(self, event: MceEvent) -> None:
         self._event("MCE", f"!!! HARDWARE ERROR {describe_mce(event)}: {event.message}", Tone.FAIL)
@@ -181,27 +171,27 @@ class Presenter:
         else:
             self._emit(f"{prefix} FAIL ({result.status}): {result.error_message}", Tone.FAIL)
 
-    def on_session_end(self, cores: list[PhysicalCore], stats: dict[int, CoreStats], mce_events: list[MceEvent]) -> None:
-        """Releases the output device and prints the summary to stdout and the log file."""
-        self.close()
-        co_offsets = self.smu_monitor.co_offsets_by_core() if self.smu_monitor and self.smu_monitor.is_available() else {}
-        colored = sys.stdout.isatty()
-        for line in ["", *render_summary(cores, stats, co_offsets, mce_events), ""]:
-            if self.logger:
+    def on_session_end(
+        self,
+        cores: list[PhysicalCore],
+        stats: dict[int, CoreStats],
+        mce_events: list[MceEvent],
+        co_offsets: dict[int, int] | None = None,
+    ) -> None:
+        """Logs the full summary and prints it to stdout (truncating long failure output on terminal)."""
+        if self.logger:
+            for line in ["", *render_summary(cores, stats, co_offsets, mce_events), ""]:
                 self.logger.write(line)
+        colored = sys.stdout.isatty()
+        for line in ["", *render_summary(cores, stats, co_offsets, mce_events, max_output_lines=FAILURE_OUTPUT_TAIL), ""]:
             print(line if colored else strip_ansi(line))
 
 
 class ConsolePresenter(Presenter):
     """Line-oriented presenter for non-interactive output (pipes, redirected stdout)."""
 
-    def __init__(
-        self,
-        all_cores: list[PhysicalCore],
-        logger: Logger | None = None,
-        smu_monitor: RyzenSmuMonitor | None = None,
-    ):
-        super().__init__(all_cores, logger=logger, smu_monitor=smu_monitor)
+    def __init__(self, all_cores: list[PhysicalCore], logger: Logger | None = None):
+        super().__init__(all_cores, logger=logger)
         self._print_lock = threading.Lock()
 
     def _emit(self, text: str, tone: Tone = Tone.DEFAULT) -> None:

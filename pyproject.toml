@@ -11,9 +11,6 @@ dependencies = []
 completion = ["argcomplete"]
 dev = ["pytest", "ruff", "mypy"]
 
-[project.scripts]
-zen-tuner = "zen_tuner:main"
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
