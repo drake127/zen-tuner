@@ -23,7 +23,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates git debhelper dpkg-dev make python3 python3-pytest libgmp10
+            ca-certificates git build-essential debhelper python3 python3-pytest libgmp10
 
       - uses: actions/checkout@v7
 
