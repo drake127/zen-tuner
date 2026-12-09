@@ -273,6 +273,39 @@ def test_range_pass_completes_on_wrap(listener):
     assert listener.verified[2:4] == [("FFT 240K", 0, 1), ("FFT 36K", 1, 1)]
 
 
+def test_single_fft_subrange_completes_instead_of_hanging(listener):
+    # 240-248 has only 240K in Prime95 (no 248K exists); repeating 240K must finish the pass
+    parser = prime95_parser(listener, FFTConfig(240, 248, 0, ""))
+    feed(parser, ["Self-test 240K passed!"])
+    assert not parser.done
+    feed(parser, ["Self-test 240K passed!"])
+    assert parser.done
+
+
+def test_range_wrap_completes_immediately_on_next_test_start(listener):
+    parser = prime95_parser(listener, FFTConfig(36, 248, 0, ""), target=2)
+    feed(parser, [
+        "Self-test 40K (thread 1 of 2) passed!",
+        "Self-test 40K (thread 2 of 2) passed!",
+        "Self-test 240K (thread 1 of 2) passed!",
+        # Thread 1 wrapping early must not complete before thread 2 passes 240K
+        "Test 1 (thread 1 of 2), 120000 Lucas-Lehmer in-place iterations of M819199 using FMA3 FFT length 40K.",
+    ])
+    assert parser.completed_iterations == 0
+    feed(parser, [
+        "Self-test 240K (thread 2 of 2) passed!",
+        "Test 1 (thread 2 of 2), 120000 Lucas-Lehmer in-place iterations of M819199 using FMA3 FFT length 40K.",
+    ])
+    assert parser.completed_iterations == 1
+    # Next step does not double-count the already completed wrap
+    feed(parser, [
+        "Test 2 (thread 1 of 2), 120000 Lucas-Lehmer in-place iterations of M819199 using FMA3 FFT length 40K.",
+        "Self-test 40K (thread 1 of 2) passed!",
+        "Self-test 40K (thread 2 of 2) passed!",
+    ])
+    assert parser.completed_iterations == 1
+
+
 def test_smt_steps_count_once_all_threads_passed(listener):
     parser = prime95_parser(listener, FFTConfig(36, 36, 0, ""), target=2)
     feed(parser, [
