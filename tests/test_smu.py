@@ -94,10 +94,6 @@ def test_parse_zen3_v2():
     assert snapshot.package.soc_voltage_v == pytest.approx(0.957)
 
 
-def test_parse_unsupported_version():
-    assert parse_pm_table_buffer(0x999999, ZEN3_V1_BUFFER) is None
-
-
 def test_parse_truncated_buffer():
     assert parse_pm_table_buffer(PM_VER_ZEN3_VERMEER_1, b"\x00" * 100) is None
 

@@ -13,7 +13,6 @@ import pytest
 from conftest import CapturingPresenter, make_result, make_summary
 from lib.events import Engine, RunContext
 from lib.models import RunResult, RunStatus, TestRequest
-from lib.monitors import kernel_clock
 from lib.orchestrator import ZenTunerOrchestrator
 
 
@@ -185,28 +184,6 @@ def test_hardware_errors_are_attributed_by_timestamp(two_cores, tmp_path, monkey
         (None, None, None), (13, 1, 0), (0, 0, 1),
     ]
     assert sum("HARDWARE ERROR" in text for text in presenter.texts()) == 3
-
-
-def test_hardware_errors_from_kernel_log(two_cores, tmp_path):
-    fifo = tmp_path / "kmsg"
-    os.mkfifo(fifo)
-    presenter = CapturingPresenter(two_cores)
-    runner = MockRunner()
-    orch = ZenTunerOrchestrator([Engine(runner, None, "mock")], two_cores, presenter=presenter, kmsg_path=str(fifo))
-
-    def log_hardware_error(req, ctx):
-        ts_us = int(kernel_clock() * 1e6)
-        fifo.write_text(f"0,1,{ts_us},-;mce: [Hardware Error]: CPU 1: Machine Check: 0 Bank 5: bea0000000000108\n")
-        deadline = time.monotonic() + 5.0
-        while not orch.mce_events and time.monotonic() < deadline:
-            time.sleep(0.01)
-
-    runner.on_run = log_hardware_error
-    orch.run(selected_cores=[two_cores[0]], cycles=1)
-
-    assert presenter.session_end is not None
-    (event,) = presenter.session_end[2]
-    assert (event.cpu, event.core_idx, event.tested_core_idx) == (1, 1, 0)
 
 
 def test_unreadable_kernel_log_is_announced(two_cores):

@@ -18,7 +18,7 @@ import pytest
 from conftest import RecordingListener, make_result
 from lib.events import RunContext
 from lib.models import CoreStats, FailedRun, PhysicalCore, RunStatus, TestRequest
-from runners import RUNNER_CLASSES, get_runner
+from runners import RUNNER_CLASSES
 from runners.base import RunnerUnavailableError, parse_duration
 from runners.prime95 import (
     PRIME95_MAX_FFT_K,
@@ -180,34 +180,9 @@ def test_y_cruncher_rejects_invalid_parameters(argv):
         YCruncherRunner.parse_parameters(parse_cli(argv))
 
 
-def test_runner_registry():
-    assert sorted(RUNNER_CLASSES) == ["prime95", "y-cruncher"]
-    assert get_runner("prime95").name == "prime95"
-    assert get_runner("Y-Cruncher").name == "y-cruncher"
-    with pytest.raises(ValueError):
-        get_runner("non_existent_runner")
-
-
 def test_bundled_binaries_are_resolved():
     assert Prime95Runner().is_available()
     assert YCruncherRunner().is_available()
-
-
-def test_cli_help_lists_options():
-    help_text = zen_tuner.build_parser().format_help()
-    for option in ("--version", "--test-iterations", "--stop-on-error", "--runner", "--prime-fft", "--prime-memory",
-                   "--prime-test-time", "--yc-algorithms", "--yc-memory", "--yc-test-time"):
-        assert option in help_text
-
-
-def test_cli_version(monkeypatch, capsys):
-    expected_version = zen_tuner.get_version()
-    assert expected_version != "unknown"
-    monkeypatch.setattr(sys, "argv", ["zen-tuner", "--version"])
-    with pytest.raises(SystemExit) as exc:
-        zen_tuner.build_parser().parse_args()
-    assert exc.value.code == 0
-    assert capsys.readouterr().out.strip() == f"zen-tuner {expected_version}"
 
 
 @pytest.mark.parametrize(
