@@ -31,14 +31,23 @@ def _read_cppc_perf(cpu_id: int, sysfs_root: str) -> int | None:
     return None
 
 
+def _read_l3_id(cpu_path: str) -> int | None:
+    """Finds the level-3 cache ID under cpu_path/cache/index*, falling back to index3/id if level is absent."""
+    for index_dir in sorted(glob.glob(os.path.join(cpu_path, "cache/index*"))):
+        if _read_int(os.path.join(index_dir, "level")) == 3:
+            return _read_int(os.path.join(index_dir, "id"))
+    return _read_int(os.path.join(cpu_path, "cache/index3/id"))
+
+
 def discover_topology(sysfs_root: str = "/sys/devices/system/cpu") -> list[PhysicalCore]:
     """
     Scans sysfs to discover physical CPU cores, SMT siblings, CCD / L3 cache topology,
     and CPPC preferred core ranking.
     Returns cores sorted by CCD ID and hardware core ID. Raises TopologyError on multi-socket systems.
     """
-    raw_cores: dict[tuple[int | None, int], list[int]] = {}
+    raw_cores: dict[tuple[int | None, int | None, int], list[int]] = {}
     package_ids: set[int] = set()
+    die_ids: set[int] = set()
 
     for cpu_path in glob.glob(os.path.join(sysfs_root, "cpu[0-9]*")):
         try:
@@ -54,22 +63,27 @@ def discover_topology(sysfs_root: str = "/sys/devices/system/cpu") -> list[Physi
         if hw_core_id is None:
             continue
 
-        ccd_id = _read_int(os.path.join(cpu_path, "cache/index3/id"))
-        raw_cores.setdefault((ccd_id, hw_core_id), []).append(cpu_id)
+        die_id = _read_int(os.path.join(cpu_path, "topology/die_id"))
+        if die_id is not None:
+            die_ids.add(die_id)
+        l3_id = _read_l3_id(cpu_path)
+        raw_cores.setdefault((die_id, l3_id, hw_core_id), []).append(cpu_id)
 
     if len(package_ids) > 1:
         raise TopologyError(f"Multi-socket systems are not supported (detected sockets: {sorted(package_ids)})")
 
-    sorted_keys = sorted(raw_cores, key=lambda key: (key[0] or 0, key[1]))
+    # Multi-die packages (e.g. EPYC/Threadripper) expose CCDs via die_id while L3 IDs identify CCX slices.
+    use_die_id = len(die_ids) > 1
+    sorted_keys = sorted(raw_cores, key=lambda key: ((key[0] if use_die_id else key[1]) or 0, key[1] or 0, key[2]))
     cores: list[PhysicalCore] = []
-    for idx, (ccd_id, hid) in enumerate(sorted_keys):
-        cpus = raw_cores[(ccd_id, hid)]
+    for idx, (die_id, l3_id, hid) in enumerate(sorted_keys):
+        cpus = raw_cores[(die_id, l3_id, hid)]
         cpus.sort()
         cores.append(
             PhysicalCore(
                 core_idx=idx,
                 hardware_core_id=hid,
-                ccd_id=ccd_id,
+                ccd_id=die_id if use_die_id else l3_id,
                 logical_cpus=cpus,
                 cppc_perf=_read_cppc_perf(cpus[0], sysfs_root),
             )
