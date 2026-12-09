@@ -348,6 +348,26 @@ def test_results_file_errors_are_deduplicated(tmp_path, listener):
     assert parser.errors == [message]
 
 
+def test_results_file_buffers_partial_lines(tmp_path, listener):
+    results = tmp_path / "results.txt"
+    parser = Prime95OutputParser(FFTConfig(4, 21, 0, ""), 1, listener, str(results))
+    with open(results, "w", encoding="utf-8") as f:
+        f.write("Rounding was 0.5, ")
+        f.flush()
+        parser.poll()
+        assert parser.errors == []
+
+        f.write("expected less than 0.4\nIllegal ")
+        f.flush()
+        parser.poll()
+        assert parser.errors == ["Rounding was 0.5, expected less than 0.4"]
+
+        f.write("Sumout")
+        f.flush()
+    parser.close()
+    assert parser.errors == ["Rounding was 0.5, expected less than 0.4", "Illegal Sumout"]
+
+
 def test_y_cruncher_single_algorithm_iterations(listener):
     parser = YCruncherOutputParser(algorithm_count=1, target_iterations=3, listener=listener)
     feed(parser, ["Running BBP: Passed  Test Speed:  1.62 * 10^08  terms / sec"] * 3)

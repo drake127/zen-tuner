@@ -159,6 +159,7 @@ class Prime95OutputParser(OutputParser):
         self.fft = fft
         self.results_path = results_path
         self._results_file: TextIO | None = None
+        self._results_pending: str = ""
         self._thread_passes: dict[int, int] = {}
         self._steps_passed = 0
         self._largest_in_pass: float | None = None
@@ -219,13 +220,19 @@ class Prime95OutputParser(OutputParser):
                 self._results_file = open(self.results_path, encoding="utf-8", errors="replace")  # noqa: SIM115
             except OSError:
                 return
-        for line in self._results_file:
-            self._check_errors(line)
+        lines = (self._results_pending + self._results_file.read()).split("\n")
+        self._results_pending = lines.pop()
+        for line in lines:
+            self._check_errors(line.rstrip("\r"))
 
     def close(self) -> None:
         if self._results_file is not None:
+            self.poll()
             self._results_file.close()
             self._results_file = None
+        if self._results_pending:
+            self._check_errors(self._results_pending.rstrip("\r"))
+            self._results_pending = ""
 
 
 class Prime95Runner(StressRunner):
