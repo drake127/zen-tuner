@@ -10,9 +10,7 @@ import pytest
 from lib.smu import (
     MP1_ZEN3_GET_DLDO_PSM_MARGIN,
     PM_VER_ZEN1_GENERIC,
-    PM_VER_ZEN2_GENERIC,
     PM_VER_ZEN2_MATISSE,
-    PM_VER_ZEN3_GENERIC,
     PM_VER_ZEN3_VERMEER_1,
     PM_VER_ZEN3_VERMEER_2,
     RyzenSmuMonitor,
@@ -109,22 +107,10 @@ def test_get_smu_table_offsets_exact():
     assert get_smu_table_offsets(PM_VER_ZEN2_MATISSE).core_power == 147
 
 
-@pytest.mark.parametrize(
-    "version, family",
-    [
-        (0x380899, PM_VER_ZEN3_GENERIC),
-        (0x2D0999, PM_VER_ZEN3_GENERIC),
-        (0x240999, PM_VER_ZEN2_GENERIC),
-        (0x370002, PM_VER_ZEN2_GENERIC),
-        (0x100, PM_VER_ZEN1_GENERIC),
-    ],
-)
-def test_get_smu_table_offsets_family_fallback(version, family):
-    assert get_smu_table_offsets(version) is get_smu_table_offsets(family)
-
-
-def test_get_smu_table_offsets_unsupported():
-    assert get_smu_table_offsets(0x999999) is None
+@pytest.mark.parametrize("version", [0x380904, 0x380905, 0x240903, 0x370002, 0x2D0903, 0x999999])
+def test_unverified_pm_table_versions_are_rejected(version):
+    assert get_smu_table_offsets(version) is None
+    assert parse_pm_table_buffer(version, ZEN3_V1_BUFFER) is None
 
 
 def test_co_opcode_only_on_zen3():
@@ -148,17 +134,11 @@ def test_monitor_reads_sysfs(smu_sysfs):
         assert mon.read_snapshot().cores[0].voltage_v == pytest.approx(1.35)
 
 
-def test_monitor_unsupported_version_is_unavailable(smu_sysfs):
-    with RyzenSmuMonitor(sysfs_dir=smu_sysfs(0x999999, ZEN3_V1_BUFFER)) as mon:
+@pytest.mark.parametrize("version", [0x380905, 0x240903, 0x370002, 0x999999])
+def test_monitor_unverified_version_is_unavailable(smu_sysfs, version):
+    with RyzenSmuMonitor(sysfs_dir=smu_sysfs(version, ZEN3_V1_BUFFER)) as mon:
         assert not mon.is_available()
         assert mon.read_snapshot() is None
-
-
-def test_monitor_prefix_fallback(smu_sysfs):
-    with RyzenSmuMonitor(sysfs_dir=smu_sysfs(0x380899, ZEN3_V2_BUFFER), core_count=12) as mon:
-        snap = mon.read_snapshot()
-        assert snap.pm_version == 0x380899
-        assert snap.cores[0].voltage_v == pytest.approx(1.38)
 
 
 def test_monitor_caches_snapshot_between_readers(smu_sysfs):
