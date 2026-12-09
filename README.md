@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/drake127/zen-tuner/actions/workflows/tests.yml/badge.svg)](https://github.com/drake127/zen-tuner/actions/workflows/tests.yml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
-[![License: GPL-3.0](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![License: Artistic-2.0](https://img.shields.io/badge/License-Artistic_2.0-0298c3.svg)](LICENSE)
 
 **Zen Tuner for Linux** is an advanced per-core stability testing and AMD Curve Optimizer (PBO) tuner designed for AMD Ryzen and other modern x86 multi-core processors. It cycles through physical cores one by one using configurable stress runners (Prime95/mprime, y-cruncher) with real-time `SCHED_RR` priority. SMU telemetry (voltage, power, clocks, Curve Optimizer offsets) is available on verified Zen 1–3 PM table layouts (2-CCD Vermeer `0x380804`/`0x380805` with CO offsets, 2-CCD Matisse `0x240803`, and Zen 1/Zen+ `0x000100`/`0x000101`; unverified layouts disable SMU telemetry rather than guessing offsets); stress testing itself works on any x86-64 CPU.
 
@@ -203,6 +203,6 @@ AMD Ryzen SMU Power Management (PM) table layouts, register offsets, and mailbox
 
 ## License
 
-- **Zen Tuner**: Licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE) for full details.
-- **Prime95 (mprime)**: Bundled in `contrib/prime95/` as a standalone external stress test binary. Prime95 is proprietary freeware copyrighted by Mersenne Research, Inc. / George Woltman and distributed under the [GIMPS End User License Agreement](contrib/prime95/license.txt). Third-party libraries in `contrib/prime95/` (e.g. GNU MP `libgmp.so`) are licensed under LGPL-3.0 / GPL-2.0+. Zen Tuner invokes `mprime` exclusively across process boundaries via standard OS pipes (`subprocess`), constituting mere aggregation under Section 5 of GPL-3.0.
-- **y-cruncher**: Bundled in `contrib/y-cruncher/` as a standalone external stress test binary. y-cruncher is copyrighted by Alexander J. Yee and distributed under the license terms in [Read Me.txt](contrib/y-cruncher/Read%20Me.txt). Zen Tuner invokes `y-cruncher` exclusively across process boundaries via a pseudo-terminal (`subprocess`), constituting mere aggregation under Section 5 of GPL-3.0.
+- **Zen Tuner**: Licensed under the **Artistic License 2.0 (Artistic-2.0)**. See [LICENSE](LICENSE) for full details.
+- **Prime95 (mprime)**: Bundled in `contrib/prime95/` as a standalone external stress test binary. Prime95 is proprietary freeware copyrighted by Mersenne Research, Inc. / George Woltman and distributed under the [GIMPS End User License Agreement](contrib/prime95/license.txt). Third-party libraries in `contrib/prime95/` (e.g. GNU MP `libgmp.so`) are licensed under LGPL-3.0 / GPL-2.0+. Zen Tuner invokes `mprime` exclusively across process boundaries via standard OS pipes (`subprocess`), constituting aggregation under Section 7 of the Artistic License 2.0.
+- **y-cruncher**: Bundled in `contrib/y-cruncher/` as a standalone external stress test binary. y-cruncher is copyrighted by Alexander J. Yee and distributed under the license terms in [Read Me.txt](contrib/y-cruncher/Read%20Me.txt). Zen Tuner invokes `y-cruncher` exclusively across process boundaries via a pseudo-terminal (`subprocess`), constituting aggregation under Section 7 of the Artistic License 2.0.
