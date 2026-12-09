@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 import statistics
-from typing import Any, Self
+from typing import Self
 
 # Clock drops at or below this value are measurement noise between the SMU clock and effective clock readings.
 STRETCH_NOISE_MHZ: float = 5.0
@@ -157,14 +157,14 @@ class CoreStats:
         return summary is not None and summary.stretching_detected
 
 
-@dataclass
-class TestRequest:
+@dataclass(frozen=True)
+class TestRequest[P]:
     """Generic request specifying stress test execution parameters on target CPUs."""
     __test__ = False
     cpus: Sequence[int]
+    parameters: P
     target_iterations: int = 1
     core_idx: int | None = None
-    parameters: Any = None  # runner-specific parameters object produced by StressRunner.parse_parameters
 
 
 @dataclass(frozen=True)

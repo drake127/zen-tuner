@@ -235,7 +235,7 @@ class Prime95OutputParser(OutputParser):
             self._results_pending = ""
 
 
-class Prime95Runner(StressRunner):
+class Prime95Runner(StressRunner[Prime95Params]):
     """Prime95 (mprime) stress test runner implementation."""
 
     name = "prime95"
@@ -334,12 +334,15 @@ class Prime95Runner(StressRunner):
         with open(os.path.join(work_dir, "prime.txt"), "w", encoding="utf-8") as f:
             f.write(content)
 
-    def _prepare(self, request: TestRequest, work_dir: str) -> list[str]:
+    def _prepare(self, request: TestRequest[Prime95Params], work_dir: str) -> list[str]:
         assert self.binary is not None
-        params: Prime95Params = request.parameters
+        params = request.parameters
         self.write_config(work_dir, params.fft, len(request.cpus), params.test_time_min, params.mode)
         return [self.binary, f"-w{work_dir}", "-t"]
 
-    def _create_parser(self, request: TestRequest, work_dir: str, listener: TestEventListener) -> OutputParser:
-        params: Prime95Params = request.parameters
-        return Prime95OutputParser(params.fft, request.target_iterations, listener, os.path.join(work_dir, "results.txt"))
+    def _create_parser(
+        self, request: TestRequest[Prime95Params], work_dir: str, listener: TestEventListener
+    ) -> OutputParser:
+        return Prime95OutputParser(
+            request.parameters.fft, request.target_iterations, listener, os.path.join(work_dir, "results.txt")
+        )

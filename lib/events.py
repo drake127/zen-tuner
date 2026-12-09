@@ -1,11 +1,13 @@
 """
-Event contract between stress runners and presenters.
-Runners report per-run progress through a TestEventListener; presenters implement it.
+Event and runner contracts between the orchestrator, stress runners, and presenters.
 """
 
+from dataclasses import dataclass, field
+import threading
 from typing import Protocol
 
-from lib.models import TelemetrySample
+from lib.models import RunResult, TelemetrySample, TestRequest
+from lib.smu import RyzenSmuMonitor
 
 
 class TestEventListener(Protocol):
@@ -35,3 +37,33 @@ class NullListener:
 
     def on_telemetry_sample(self, sample: TelemetrySample) -> None:
         pass
+
+
+@dataclass
+class RunContext:
+    """Environment of a single test run: event sink, cancellation token and optional SMU telemetry source."""
+    listener: TestEventListener = field(default_factory=NullListener)
+    cancel: threading.Event = field(default_factory=threading.Event)
+    smu_monitor: RyzenSmuMonitor | None = None
+
+
+class RunnerProtocol[P](Protocol):
+    """Execution contract between the orchestrator and stress runner engines."""
+
+    @property
+    def name(self) -> str:
+        ...
+
+    def is_available(self) -> bool:
+        ...
+
+    def run_test(self, request: TestRequest[P], context: RunContext | None = None) -> RunResult:
+        ...
+
+
+@dataclass(frozen=True)
+class Engine[P]:
+    """A stress runner paired with its validated parameters."""
+    runner: RunnerProtocol[P]
+    parameters: P
+    profile: str

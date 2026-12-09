@@ -9,13 +9,14 @@ from collections.abc import Sequence
 import dataclasses
 import signal
 import threading
+from typing import Any
 
+from lib.events import Engine, RunContext
 from lib.models import CoreStats, FailedRun, MceEvent, PhysicalCore, RunResult, RunStatus, TestRequest
 from lib.monitors import KernelErrorMonitor, kernel_clock
 from lib.presenter import Presenter, SessionInfo
 from lib.sched import CONTROLLER_RT_PRIORITY, thread_rt_priority
 from lib.smu import RyzenSmuMonitor
-from runners.base import Engine, RunContext
 
 HYPERTHREADING_MODES = ("off", "on", "cycle")
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM)
@@ -26,7 +27,7 @@ class ZenTunerOrchestrator:
 
     def __init__(
         self,
-        engines: Sequence[Engine],
+        engines: Sequence[Engine[Any]],
         all_cores: list[PhysicalCore],
         presenter: Presenter | None = None,
         smu_monitor: RyzenSmuMonitor | None = None,
@@ -34,7 +35,7 @@ class ZenTunerOrchestrator:
     ):
         if not engines:
             raise ValueError("At least one stress engine is required")
-        self.engines = list(engines)
+        self.engines: list[Engine[Any]] = list(engines)
         self.all_cores = all_cores
         self.presenter = presenter or Presenter(all_cores)
         self.smu_monitor = smu_monitor
