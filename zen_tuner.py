@@ -108,20 +108,23 @@ def main() -> int:
     log_dir = args.log_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
     log_file = os.path.join(log_dir, f"zen_tuner_{ts}.log")
 
-    presenter_cls = CursesPresenter if sys.stdout.isatty() and sys.stdin.isatty() else ConsolePresenter
-
     try:
         logger = Logger(log_file)
     except OSError as e:
         parser.exit(1, f"[ERROR] Cannot open log file '{log_file}': {e}\n")
 
     with logger, RyzenSmuMonitor(core_count=len(all_cores)) as smu_monitor:
-        presenter = presenter_cls(all_cores, logger=logger, smu_monitor=smu_monitor)
+        interactive = sys.stdout.isatty() and sys.stdin.isatty()
+        presenter: ConsolePresenter | CursesPresenter = (
+            CursesPresenter(all_cores, logger=logger, smu_monitor=smu_monitor)
+            if interactive
+            else ConsolePresenter(all_cores, logger=logger)
+        )
         try:
             presenter.start()
         except curses.error as e:
             print(f"[!] Failed to initialize terminal dashboard ({e}); falling back to plain output.", file=sys.stderr)
-            presenter = ConsolePresenter(all_cores, logger=logger, smu_monitor=smu_monitor)
+            presenter = ConsolePresenter(all_cores, logger=logger)
             presenter.start()
         try:
             orchestrator = ZenTunerOrchestrator(engines, all_cores, presenter=presenter, smu_monitor=smu_monitor)

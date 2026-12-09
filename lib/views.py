@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from lib.models import STRETCH_NOISE_MHZ, CoreSmuMetrics, CoreStats, MceEvent, PhysicalCore
 from lib.ui import Tone, style_ansi
 
+FAILURE_OUTPUT_TAIL = 50
+
 
 @dataclass(frozen=True)
 class Column:
@@ -231,7 +233,9 @@ def _summary_table(cores: list[PhysicalCore], stats: dict[int, CoreStats], co_of
     return lines
 
 
-def _failures_section(cores: list[PhysicalCore], stats: dict[int, CoreStats]) -> list[str]:
+def _failures_section(
+    cores: list[PhysicalCore], stats: dict[int, CoreStats], max_output_lines: int | None = None
+) -> list[str]:
     failed = [(core, run) for core in cores for run in stats[core.core_idx].failed_runs]
     if not failed:
         return []
@@ -244,8 +248,15 @@ def _failures_section(cores: list[PhysicalCore], stats: dict[int, CoreStats]) ->
         ))
         if result.work_dir:
             lines.append(f"    Work directory: {result.work_dir}")
-        lines.append(f"    Engine output ({len(result.output)} lines):")
-        lines.extend(f"    | {line}" for line in result.output)
+        output = result.output
+        if max_output_lines is not None and len(output) > max_output_lines:
+            omitted = len(output) - max_output_lines
+            lines.append(f"    Engine output ({len(output)} lines, showing last {max_output_lines}):")
+            lines.append(f"    ... ({omitted} earlier lines omitted; see session log)")
+            output = output[-max_output_lines:]
+        else:
+            lines.append(f"    Engine output ({len(output)} lines):")
+        lines.extend(f"    | {line}" for line in output)
     return lines
 
 
@@ -263,10 +274,11 @@ def render_summary(
     stats: dict[int, CoreStats],
     co_offsets: dict[int, int] | None = None,
     mce_events: list[MceEvent] | None = None,
+    max_output_lines: int | None = None,
 ) -> list[str]:
     """Renders the end-of-session summary as ANSI-coloured lines: result table, failures and hardware errors."""
     return (
         _summary_table(cores, stats, co_offsets or {})
-        + _failures_section(cores, stats)
+        + _failures_section(cores, stats, max_output_lines=max_output_lines)
         + _mce_section(mce_events or [])
     )

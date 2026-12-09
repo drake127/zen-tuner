@@ -41,7 +41,6 @@ class ZenTunerOrchestrator:
         self.smu_monitor = smu_monitor
         self.kmsg_path = kmsg_path
         self.stats: dict[int, CoreStats] = {c.core_idx: CoreStats() for c in all_cores}
-        self.presenter.attach_stats(self.stats)
         self.mce_events: list[MceEvent] = []
         self.cancel = threading.Event()
         self._cpu_to_core = {cpu: c.core_idx for c in all_cores for cpu in c.logical_cpus}
@@ -104,7 +103,7 @@ class ZenTunerOrchestrator:
             hyperthreading_mode=hyperthreading_mode,
             target_iterations=target_iterations,
             total_cycles=cycles,
-        ))
+        ), self.stats)
         old_handlers = {sig: signal.signal(sig, self._handle_stop_signal) for sig in STOP_SIGNALS}
         context = RunContext(listener=self.presenter, cancel=self.cancel, smu_monitor=self.smu_monitor)
         try:
@@ -123,7 +122,12 @@ class ZenTunerOrchestrator:
                 signal.signal(sig, handler)
             with self._timeline_lock:
                 mce_events = list(self.mce_events)
-            self.presenter.on_session_end(selected_cores, self.stats, mce_events)
+            co_offsets = (
+                self.smu_monitor.co_offsets_by_core()
+                if self.smu_monitor and self.smu_monitor.is_available()
+                else {}
+            )
+            self.presenter.on_session_end(selected_cores, self.stats, mce_events, co_offsets)
 
         return self.stats
 

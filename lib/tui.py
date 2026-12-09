@@ -16,7 +16,7 @@ import time
 import traceback
 
 from lib.logbuffer import LogBuffer
-from lib.models import PhysicalCore, SmuSnapshot
+from lib.models import CoreStats, MceEvent, PhysicalCore, SmuSnapshot
 from lib.presenter import Presenter, UiState
 from lib.smu import RyzenSmuMonitor
 from lib.ui import Logger, Tone
@@ -61,7 +61,8 @@ class CursesPresenter(Presenter):
         smu_monitor: RyzenSmuMonitor | None = None,
         refresh_interval: float = 1.0,
     ):
-        super().__init__(all_cores, logger=logger, smu_monitor=smu_monitor)
+        super().__init__(all_cores, logger=logger)
+        self.smu_monitor = smu_monitor
         self.refresh_interval = max(0.1, refresh_interval)
         self.log = LogBuffer()
         self.last_smu_snapshot: SmuSnapshot | None = None
@@ -102,6 +103,16 @@ class CursesPresenter(Presenter):
             self._ui_thread.join()
             self._ui_thread = None
         self._restore_terminal()
+
+    def on_session_end(
+        self,
+        cores: list[PhysicalCore],
+        stats: dict[int, CoreStats],
+        mce_events: list[MceEvent],
+        co_offsets: dict[int, int] | None = None,
+    ) -> None:
+        self.close()
+        super().on_session_end(cores, stats, mce_events, co_offsets)
 
     def _restore_terminal(self) -> None:
         if self._stdscr is None:

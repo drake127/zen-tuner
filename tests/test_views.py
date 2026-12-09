@@ -168,6 +168,16 @@ def test_summary_lists_failures_with_engine_output(summary_cores):
     ]
 
 
+def test_summary_truncates_long_failure_output_when_capped(summary_cores):
+    stats = {c.core_idx: CoreStats() for c in summary_cores}
+    failure = make_result(RunStatus.CRASH, error_message="boom", output=[f"line {i}" for i in range(10)])
+    stats[0] = CoreStats(failed_runs=(FailedRun(1, "prime95", failure),))
+    lines = [strip_ansi(line) for line in render_summary(summary_cores, stats, max_output_lines=3)]
+    assert "    Engine output (10 lines, showing last 3):" in lines
+    assert "    ... (7 earlier lines omitted; see session log)" in lines
+    assert lines[-3:] == ["    | line 7", "    | line 8", "    | line 9"]
+
+
 def test_summary_lists_hardware_errors(summary_cores):
     stats = {c.core_idx: CoreStats() for c in summary_cores}
     events = [
