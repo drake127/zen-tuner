@@ -11,6 +11,7 @@ import pytest
 
 from conftest import CapturingPresenter, make_result, make_summary
 from lib.models import MceEvent, RunResult, RunStatus, TestRequest
+from lib.monitors import kernel_clock
 from lib.orchestrator import ZenTunerOrchestrator
 from lib.presenter import Presenter
 from runners.base import Engine, RunContext, StressRunner
@@ -195,7 +196,8 @@ def test_hardware_errors_from_kernel_log(two_cores, tmp_path):
                                 kmsg_path=str(fifo))
 
     def log_hardware_error(req, ctx):
-        fifo.write_text("0,1,1,-;mce: [Hardware Error]: CPU 1: Machine Check: 0 Bank 5: bea0000000000108\n")
+        ts_us = int(kernel_clock() * 1e6)
+        fifo.write_text(f"0,1,{ts_us},-;mce: [Hardware Error]: CPU 1: Machine Check: 0 Bank 5: bea0000000000108\n")
         deadline = time.monotonic() + 5.0
         while not orch.mce_events and time.monotonic() < deadline:
             time.sleep(0.01)
@@ -204,7 +206,7 @@ def test_hardware_errors_from_kernel_log(two_cores, tmp_path):
     orch.run(selected_cores=[two_cores[0]], cycles=1)
 
     (event,) = orch.presenter.session_end[2]
-    assert (event.cpu, event.core_idx) == (1, 1)
+    assert (event.cpu, event.core_idx, event.tested_core_idx) == (1, 1, 0)
 
 
 def test_unreadable_kernel_log_is_announced(two_cores):
