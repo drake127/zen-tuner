@@ -89,6 +89,10 @@ def main() -> None:
             print(f"Path '{mon.pm_path}' is not accessible.")
             print(f"{YELLOW}Hint: Ensure kernel module is loaded: sudo modprobe ryzen_smu{RESET}")
             sys.exit(1)
+        if not os.access(mon.pm_path, os.R_OK):
+            print(f"{BOLD}{RED}[ERROR] Permission denied reading '{mon.pm_path}'!{RESET}")
+            print(f"{YELLOW}Hint: Run with sudo to read ryzen_smu sysfs files.{RESET}")
+            sys.exit(1)
 
         version = mon.get_pm_version()
         if version is None:
