@@ -97,6 +97,40 @@ def test_discover_topology_keeps_identical_core_ids_on_different_ccds_separate(t
     assert [(c.ccd_id, c.logical_cpus) for c in discovered] == [(0, [0, 2]), (1, [1, 3])]
 
 
+def test_discover_topology_finds_l3_by_cache_level(tmp_path):
+    for cpu, l3 in ((0, 0), (1, 1)):
+        write_sysfs(tmp_path, cpu, "topology/core_id", cpu)
+        write_sysfs(tmp_path, cpu, "cache/index3/level", 2)
+        write_sysfs(tmp_path, cpu, "cache/index3/id", 99)
+        write_sysfs(tmp_path, cpu, "cache/index4/level", 3)
+        write_sysfs(tmp_path, cpu, "cache/index4/id", l3)
+
+    discovered = discover_topology(sysfs_root=str(tmp_path))
+    assert [c.ccd_id for c in discovered] == [0, 1]
+
+
+def test_discover_topology_uses_die_id_on_multidie_and_l3_on_single_die(tmp_path):
+    # Multi-die package with 4 L3 CCX slices across 2 dies groups by die_id (CCD 0 and CCD 1)
+    multi = tmp_path / "multi"
+    for cpu, die, l3, core_id in ((0, 0, 0, 0), (1, 0, 1, 0), (2, 1, 2, 0), (3, 1, 3, 0)):
+        write_sysfs(multi, cpu, "topology/core_id", core_id)
+        write_sysfs(multi, cpu, "topology/die_id", die)
+        write_sysfs(multi, cpu, "cache/index3/level", 3)
+        write_sysfs(multi, cpu, "cache/index3/id", l3)
+    assert [(c.ccd_id, c.logical_cpus) for c in discover_topology(sysfs_root=str(multi))] == [
+        (0, [0]), (0, [1]), (1, [2]), (1, [3]),
+    ]
+
+    # Single-die desktop Ryzen reports die_id=0 everywhere; L3 id still distinguishes CCD 0 and CCD 1
+    single = tmp_path / "single"
+    for cpu, l3 in ((0, 0), (1, 1)):
+        write_sysfs(single, cpu, "topology/core_id", cpu)
+        write_sysfs(single, cpu, "topology/die_id", 0)
+        write_sysfs(single, cpu, "cache/index3/level", 3)
+        write_sysfs(single, cpu, "cache/index3/id", l3)
+    assert [c.ccd_id for c in discover_topology(sysfs_root=str(single))] == [0, 1]
+
+
 def test_parse_core_selection_rejects_huge_range(cores):
     with pytest.raises(ValueError, match="out of bounds"):
         parse_core_selection("0-1000000000", cores)
