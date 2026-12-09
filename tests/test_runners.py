@@ -12,6 +12,7 @@ import os
 import sys
 import textwrap
 import time
+import tomllib
 
 import pytest
 
@@ -195,9 +196,20 @@ def test_bundled_binaries_are_resolved():
 
 def test_cli_help_lists_options():
     help_text = zen_tuner.build_parser().format_help()
-    for option in ("--test-iterations", "--stop-on-error", "--runner", "--prime-fft", "--prime-memory",
+    for option in ("--version", "--test-iterations", "--stop-on-error", "--runner", "--prime-fft", "--prime-memory",
                    "--prime-test-time", "--yc-algorithms", "--yc-memory", "--yc-test-time"):
         assert option in help_text
+
+
+def test_cli_version(monkeypatch, capsys):
+    with open("pyproject.toml", "rb") as f:
+        expected_version = tomllib.load(f)["project"]["version"]
+    assert zen_tuner.get_version() == expected_version
+    monkeypatch.setattr(sys, "argv", ["zen-tuner", "--version"])
+    with pytest.raises(SystemExit) as exc:
+        zen_tuner.build_parser().parse_args()
+    assert exc.value.code == 0
+    assert capsys.readouterr().out.strip() == f"zen-tuner {expected_version}"
 
 
 @pytest.mark.parametrize(

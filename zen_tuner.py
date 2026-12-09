@@ -12,6 +12,7 @@ import datetime
 import os
 from pathlib import Path
 import sys
+import tomllib
 from typing import Any
 
 from lib.events import Engine
@@ -22,6 +23,15 @@ from lib.topology import TopologyError, discover_topology, parse_core_selection
 from lib.tui import CursesPresenter
 from lib.ui import Logger
 from runners import RUNNER_CLASSES, get_runner
+
+
+def get_version() -> str:
+    """Reads the package version from pyproject.toml next to zen_tuner.py."""
+    try:
+        with open(Path(__file__).resolve().parent / "pyproject.toml", "rb") as f:
+            return str(tomllib.load(f)["project"]["version"])
+    except (OSError, KeyError, tomllib.TOMLDecodeError):
+        return "unknown"
 
 
 def default_log_dir() -> str:
@@ -51,6 +61,7 @@ def non_negative_int(value: str) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Zen Tuner - Per-core CPU stability tester and Curve Optimizer tuner.")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {get_version()}")
     parser.add_argument("--cores", type=str, default="all", help="Cores to test (e.g. 'all', '0-11', '0,2,4') (default: 'all')")
     parser.add_argument(
         "--test-iterations",

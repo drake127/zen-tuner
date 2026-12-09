@@ -1,6 +1,7 @@
 # Zen Tuner for Linux
 
 [![Tests](https://github.com/drake127/zen-tuner/actions/workflows/tests.yml/badge.svg)](https://github.com/drake127/zen-tuner/actions/workflows/tests.yml)
+[![Latest Release](https://img.shields.io/github/v/release/drake127/zen-tuner?label=release)](https://github.com/drake127/zen-tuner/releases)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![License: Artistic-2.0](https://img.shields.io/badge/License-Artistic_2.0-0298c3.svg)](LICENSE)
 
@@ -194,7 +195,7 @@ Distribution packaging files live under [`packaging/`](packaging/):
 - **Debian (`amd64`):** [`packaging/debian/`](packaging/debian/) (built and tested in CI via `dpkg-buildpackage -us -uc -b`).
 - **Gentoo (`~amd64`):** [`packaging/gentoo/app-benchmarks/zen-tuner/`](packaging/gentoo/app-benchmarks/zen-tuner/) (`zen-tuner-9999.ebuild` for live git and `zen-tuner.ebuild.in` for tagged releases).
 
-Pushing a version tag matching `pyproject.toml` (`git tag v0.1.0 && git push origin v0.1.0`) triggers `.github/workflows/release.yml`, which builds the `.deb` package, prepares `zen-tuner-<version>.ebuild`, and publishes a GitHub Release.
+Pushing a version tag matching `pyproject.toml` (`git tag vX.Y.Z && git push origin vX.Y.Z`) triggers `.github/workflows/release.yml`, which builds the `.deb` package, prepares `zen-tuner-<version>.ebuild`, and publishes a GitHub Release.
 
 ---
 
