@@ -55,3 +55,7 @@ jobs:
       - name: Run pytest
         run: |
           pytest -v
+
+  package:
+    name: Debian Package
+    uses: ./.github/workflows/package.yml

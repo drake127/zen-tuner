@@ -1,0 +1,25 @@
+Source: zen-tuner
+Section: utils
+Priority: optional
+Maintainer: Emanuel Komínek <drake127@planescape.cz>
+Build-Depends:
+ debhelper-compat (= 13),
+ python3 (>= 3.12),
+ python3-pytest,
+Standards-Version: 4.7.0
+Homepage: https://github.com/drake127/zen-tuner
+
+Package: zen-tuner
+Architecture: amd64
+Depends:
+ libgmp10,
+ python3 (>= 3.12),
+ ${misc:Depends},
+ ${shlibs:Depends},
+Recommends:
+ python3-argcomplete,
+Description: Per-core CPU stability tester and AMD Curve Optimizer tuner
+ Per-core stability testing and AMD Curve Optimizer (PBO) tuner for Linux.
+ Cycles through physical CPU cores one by one using Prime95 (mprime) and
+ y-cruncher with real-time SCHED_RR priority, live ncurses telemetry via
+ ryzen_smu, clock stretching detection, and kernel MCE hardware error logging.

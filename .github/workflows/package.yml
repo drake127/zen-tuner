@@ -1,0 +1,63 @@
+name: Package (Debian)
+
+on:
+  workflow_call:
+    inputs:
+      upload_artifacts:
+        description: Upload built Debian package as workflow artifact
+        type: boolean
+        default: false
+      verify_tag:
+        description: Verify that the pushed git tag matches the version in pyproject.toml
+        type: boolean
+        default: false
+
+jobs:
+  debian:
+    name: Debian (trixie)
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git debhelper dpkg-dev make python3 python3-pytest libgmp10
+
+      - uses: actions/checkout@v7
+
+      - name: Read version
+        run: |
+          VERSION="$(python3 -c 'import pathlib, tomllib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["version"])')"
+          echo "VERSION=${VERSION}" >> "${GITHUB_ENV}"
+          if [ "${{ inputs.verify_tag }}" = "true" ]; then
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            if [ "${TAG_VERSION}" != "${VERSION}" ]; then
+              echo "Tag version (${TAG_VERSION}) does not match pyproject.toml (${VERSION})" >&2
+              exit 1
+            fi
+          fi
+
+      - name: Build Debian package
+        run: |
+          mkdir -p /tmp/debbuild/zen-tuner dist
+          tar --exclude='./.git' --exclude='./logs' --exclude='./dist' \
+            --exclude='./.pytest_cache' --exclude='./.mypy_cache' --exclude='__pycache__' -cf - . \
+            | tar -xf - -C /tmp/debbuild/zen-tuner
+          cp -a packaging/debian /tmp/debbuild/zen-tuner/debian
+          rm -f /tmp/debbuild/zen-tuner/debian/changelog.in
+          sed "s/@PROJECT_VERSION@/${VERSION}/g" packaging/debian/changelog.in > /tmp/debbuild/zen-tuner/debian/changelog
+          (cd /tmp/debbuild/zen-tuner && dpkg-buildpackage -us -uc -b)
+          ls -la /tmp/debbuild/zen-tuner_*.deb
+          dpkg -c /tmp/debbuild/zen-tuner_*.deb | grep -E 'usr/bin/zen-tuner|usr/lib/zen-tuner/zen_tuner\.py|contrib/prime95/mprime|contrib/y-cruncher/y-cruncher'
+          apt-get install -y /tmp/debbuild/zen-tuner_*.deb
+          zen-tuner --help
+          cp /tmp/debbuild/zen-tuner_*.deb dist/
+
+      - name: Upload package artifact
+        if: inputs.upload_artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-debian
+          path: dist/*

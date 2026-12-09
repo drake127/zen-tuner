@@ -59,6 +59,10 @@ zen-tuner/
 ├── contrib/
 │   ├── prime95/                  # Bundled Prime95 binaries (mprime)
 │   └── y-cruncher/               # Bundled y-cruncher binaries & documentation
+├── packaging/                    # Distribution packaging (Debian, Gentoo)
+│   ├── debian/                   # debhelper packaging metadata
+│   └── gentoo/app-benchmarks/zen-tuner/  # Gentoo ebuilds and metadata.xml
+├── Makefile                      # FHS install target (/usr/lib/zen-tuner + /usr/bin/zen-tuner)
 └── pyproject.toml                # Project, pytest, ruff and mypy configuration
 ```
 
@@ -126,7 +130,7 @@ A failed core is skipped in later cycles. The summary at the end of the session 
 - **Failures**: every failed run with its cycle, engine, result and message, the kept engine work directory (configuration, `results.txt`), and up to the last 5,000 lines of engine output in the session log (the last 50 lines are printed in the terminal summary), so failures are diagnosable even when their message is not recognized;
 - **Hardware errors** reported by the kernel during the session with their attribution.
 
-By default, the session log is written to `logs/zen_tuner_<timestamp>.log` next to `zen_tuner.py` and contains the complete session including the summary.
+By default, the session log is written to `logs/zen_tuner_<timestamp>.log` next to `zen_tuner.py` in a checkout, or under `/var/log/zen-tuner` (as root) / `${XDG_STATE_HOME:-~/.local/state}/zen-tuner/logs` when installed system-wide, and contains the complete session including the summary.
 
 Exit codes: `0` no core failed, `1` at least one core failed or a startup error occurred (topology discovery, unavailable engine binary, log file error), `2` invalid command-line arguments, `130` aborted by a second `Ctrl+C` (`SIGINT`) or `SIGTERM`.
 
@@ -143,7 +147,7 @@ Exit codes: `0` no core failed, `1` at least one core failed or a startup error 
 | `--cycles` | `int` | `0` | Number of full cycles across selected cores (`0` for infinite continuous testing). |
 | `--hyperthreading` | `off`, `on`, `cycle` | `on` | SMT execution mode: `off` (1 thread), `on` (both threads), `cycle` (alternates T0 -> T1 -> Both across cycles). |
 | `--stop-on-error` | `flag` | `False` | Abort the entire test session immediately upon the first failed core (computation error, crash, unverified run). |
-| `--log-dir` | `str` | `logs/` next to `zen_tuner.py` | Directory where session log files are saved. |
+| `--log-dir` | `str` | `logs/` (checkout) / `/var/log/zen-tuner` or XDG state dir | Directory where session log files are saved. |
 | `--runner` | `prime95`, `y-cruncher`, `cycle` | `prime95` | Stress test engine: `prime95`, `y-cruncher`, or `cycle` (alternates engines each cycle). |
 
 ### Prime95 (`--runner prime95`) Options
@@ -174,6 +178,23 @@ python3 -m pytest -v
 ```
 
 The suite runs in a few seconds and never starts a stress engine: supervision tests replace the engine binary with a lightweight script that mimics its output and signal handling.
+
+---
+
+## Packaging & Releases
+
+Install system-wide (`zen-tuner` in `/usr/bin`, application files and `contrib/` in `/usr/lib/zen-tuner`):
+
+```bash
+sudo make install
+```
+
+Distribution packaging files live under [`packaging/`](packaging/):
+
+- **Debian (`amd64`):** [`packaging/debian/`](packaging/debian/) (built and tested in CI via `dpkg-buildpackage -us -uc -b`).
+- **Gentoo (`~amd64`):** [`packaging/gentoo/app-benchmarks/zen-tuner/`](packaging/gentoo/app-benchmarks/zen-tuner/) (`zen-tuner-9999.ebuild` for live git and `zen-tuner.ebuild.in` for tagged releases).
+
+Pushing a version tag matching `pyproject.toml` (`git tag v0.1.0 && git push origin v0.1.0`) triggers `.github/workflows/release.yml`, which builds the `.deb` package, prepares `zen-tuner-<version>.ebuild`, and publishes a GitHub Release.
 
 ---
 

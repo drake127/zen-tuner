@@ -1,0 +1,22 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: zen-tuner
+Source: https://github.com/drake127/zen-tuner
+
+Files: *
+Copyright: 2026 Emanuel Komínek <drake127@planescape.cz>
+License: Artistic-2.0
+ This package is licensed under the Artistic License 2.0.
+ See the LICENSE file in the source distribution for the full license text.
+
+Files: contrib/prime95/*
+Copyright: Mersenne Research, Inc. / George Woltman
+License: GIMPS-EULA
+ Prime95 (mprime) is proprietary freeware distributed under the GIMPS End User
+ License Agreement; see contrib/prime95/license.txt. Bundled GNU MP libraries
+ (libgmp.so*) are licensed under LGPL-3.0 or GPL-2.0+.
+
+Files: contrib/y-cruncher/*
+Copyright: Alexander J. Yee
+License: y-cruncher
+ y-cruncher is proprietary software; see contrib/y-cruncher/Read Me.txt for
+ redistribution and usage terms.

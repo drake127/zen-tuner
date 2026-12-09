@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pkgmetadata SYSTEM "https://www.gentoo.org/dtd/metadata.dtd">
+<pkgmetadata>
+	<upstream>
+		<remote-id type="github">drake127/zen-tuner</remote-id>
+		<bugs-to>https://github.com/drake127/zen-tuner/issues</bugs-to>
+	</upstream>
+	<use>
+		<flag name="argcomplete">Enable shell tab-completion support via dev-python/argcomplete</flag>
+	</use>
+</pkgmetadata>

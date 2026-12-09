@@ -1,0 +1,26 @@
+#!/usr/bin/make -f
+
+%:
+	dh $@
+
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	pytest -v
+endif
+
+override_dh_auto_install:
+	$(MAKE) DESTDIR=$(CURDIR)/debian/zen-tuner PREFIX=/usr install
+
+# Bundled contrib/ binaries are prebuilt third-party executables/libraries; do not strip,
+# rewrite with dwz, or advertise private libgmp.so as a public shared library.
+override_dh_strip:
+	@:
+
+override_dh_dwz:
+	@:
+
+override_dh_makeshlibs:
+	@:
+
+override_dh_shlibdeps:
+	dh_shlibdeps -l$(CURDIR)/debian/zen-tuner/usr/lib/zen-tuner/contrib/prime95
