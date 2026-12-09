@@ -78,14 +78,13 @@ def discover_topology(sysfs_root: str = "/sys/devices/system/cpu") -> list[Physi
     cores: list[PhysicalCore] = []
     for idx, (die_id, l3_id, hid) in enumerate(sorted_keys):
         cpus = raw_cores[(die_id, l3_id, hid)]
-        cpus.sort()
         cores.append(
             PhysicalCore(
                 core_idx=idx,
                 hardware_core_id=hid,
                 ccd_id=die_id if use_die_id else l3_id,
-                logical_cpus=cpus,
-                cppc_perf=_read_cppc_perf(cpus[0], sysfs_root),
+                logical_cpus=tuple(sorted(cpus)),
+                cppc_perf=_read_cppc_perf(min(cpus), sysfs_root),
             )
         )
 

@@ -271,7 +271,7 @@ def parse_pm_table_buffer(
         cores[core_idx] = m
         slots.append(m)
 
-    return SmuSnapshot(cores=cores, package=package, pm_version=version, slots=slots)
+    return SmuSnapshot(cores=cores, package=package, pm_version=version, slots=tuple(slots))
 
 
 class RyzenSmuMonitor:

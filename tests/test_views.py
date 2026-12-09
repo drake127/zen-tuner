@@ -37,8 +37,8 @@ def test_fmt_drop(stretch, text):
         (CoreStats(), False, False, ("IDLE", Tone.DEFAULT)),
         (CoreStats(), False, True, ("SKIPPED", Tone.DISABLED)),
         (CoreStats(passes=1), False, False, ("PASS", Tone.PASS)),
-        (CoreStats(passes=1, runs_telemetry=[make_summary(4850.0, 4700.0)]), False, True, ("STRETCH", Tone.WARN)),
-        (CoreStats(failed_runs=[FailedRun(1, "prime95", make_result(RunStatus.ERROR))]), False, True,
+        (CoreStats(passes=1, runs_telemetry=(make_summary(4850.0, 4700.0),)), False, True, ("STRETCH", Tone.WARN)),
+        (CoreStats(failed_runs=(FailedRun(1, "prime95", make_result(RunStatus.ERROR)),)), False, True,
          ("FAIL(1)", Tone.FAIL)),
     ],
     ids=["active", "idle", "skipped", "pass", "stretch", "fail"],
@@ -85,7 +85,7 @@ def test_live_row_of_active_core_shows_current_run_drop():
 
 
 def test_live_row_of_tested_core_shows_live_values_and_run_result():
-    stats = CoreStats(passes=3, runs_telemetry=[make_summary(4834.0, 4750.0)])
+    stats = CoreStats(passes=3, runs_telemetry=(make_summary(4834.0, 4750.0),))
     row = live_core_row(make_metrics(frequency_mhz=3600.0, effective_mhz=350.0, c0_pct=1.0), None, stats,
                         is_active=False)
     assert (row.cells["Status"], row.status_tone) == ("STRETCH", Tone.WARN)
@@ -103,7 +103,7 @@ def test_live_row_of_untested_and_disabled_slots():
 
 @pytest.mark.parametrize("rank, label, tone", [(1, "*  0", Tone.WARN), (2, "*  0", Tone.SILVER), (3, "   0", None)])
 def test_preferred_core_star(rank, label, tone):
-    row = basic_core_row(PhysicalCore(0, 0, 0, [0, 12], pref_rank=rank), CoreStats(passes=1), is_active=False)
+    row = basic_core_row(PhysicalCore(0, 0, 0, (0, 12), pref_rank=rank), CoreStats(passes=1), is_active=False)
     assert row.cells["Core"] == label
     assert row.rank_tone is tone
     # The star keeps its own tone; the status keeps the PASS tone
@@ -113,10 +113,10 @@ def test_preferred_core_star(rank, label, tone):
 @pytest.fixture
 def summary_cores() -> list[PhysicalCore]:
     return [
-        PhysicalCore(0, 0, 0, [0, 12], pref_rank=1),
-        PhysicalCore(1, 1, 0, [1, 13], pref_rank=2),
-        PhysicalCore(2, 2, 0, [2, 14]),
-        PhysicalCore(3, 8, 1, [3, 15]),
+        PhysicalCore(0, 0, 0, (0, 12), pref_rank=1),
+        PhysicalCore(1, 1, 0, (1, 13), pref_rank=2),
+        PhysicalCore(2, 2, 0, (2, 14)),
+        PhysicalCore(3, 8, 1, (3, 15)),
     ]
 
 
@@ -127,9 +127,9 @@ def summary_rows(lines: list[str]) -> dict[str, str]:
 def test_summary_table(summary_cores):
     failure = make_result(RunStatus.ERROR, error_message="FATAL ERROR")
     stats = {
-        0: CoreStats(passes=1, runs_telemetry=[make_summary(4850.0, 4831.0)]),
-        1: CoreStats(passes=1, runs_telemetry=[make_summary(4850.0, 4700.0)]),
-        2: CoreStats(failed_runs=[FailedRun(1, "prime95", failure)]),
+        0: CoreStats(passes=1, runs_telemetry=(make_summary(4850.0, 4831.0),)),
+        1: CoreStats(passes=1, runs_telemetry=(make_summary(4850.0, 4700.0),)),
+        2: CoreStats(failed_runs=(FailedRun(1, "prime95", failure),)),
         3: CoreStats(),
     }
     raw = render_summary(summary_cores, stats, co_offsets={0: -20, 3: -15})
@@ -155,7 +155,7 @@ def test_summary_lists_failures_with_engine_output(summary_cores):
     stats = {c.core_idx: CoreStats() for c in summary_cores}
     failure = make_result(RunStatus.CRASH, error_message="Process exited abnormally with code 3",
                           output=["Worker starting", "Unexpected message"], work_dir="/tmp/zen_tuner_prime95_x")
-    stats[2].failed_runs.append(FailedRun(cycle_num=2, runner_name="prime95", result=failure))
+    stats[2] = CoreStats(failed_runs=(FailedRun(cycle_num=2, runner_name="prime95", result=failure),))
     lines = [strip_ansi(line) for line in render_summary(summary_cores, stats)]
 
     start = lines.index("Failures (1):")

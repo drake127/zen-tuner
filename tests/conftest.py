@@ -52,7 +52,7 @@ def make_snapshot(slots: list[CoreSmuMetrics]) -> SmuSnapshot:
         vddg_iod_voltage_v=0.8973,
     )
     return SmuSnapshot(cores={s.core_idx: s for s in slots if s.is_enabled}, package=package, pm_version=0x380805,
-                       slots=slots)
+                       slots=tuple(slots))
 
 
 def make_sample(target: float = 4850.0, effective: float = 4850.0) -> TelemetrySample:
@@ -95,6 +95,6 @@ def listener() -> RecordingListener:
 @pytest.fixture
 def two_cores() -> list[PhysicalCore]:
     return [
-        PhysicalCore(core_idx=0, hardware_core_id=0, ccd_id=0, logical_cpus=[0, 12]),
-        PhysicalCore(core_idx=1, hardware_core_id=1, ccd_id=0, logical_cpus=[1, 13]),
+        PhysicalCore(core_idx=0, hardware_core_id=0, ccd_id=0, logical_cpus=(0, 12)),
+        PhysicalCore(core_idx=1, hardware_core_id=1, ccd_id=0, logical_cpus=(1, 13)),
     ]

@@ -64,11 +64,11 @@ def orchestrate(cores, runner=None, engines=None, kmsg_path="/nonexistent/kmsg",
     return orch, stats, presenter
 
 
-@pytest.mark.parametrize("mode, expected", [("on", [[0, 12], [1, 13]]), ("off", [[0], [1]])])
+@pytest.mark.parametrize("mode, expected", [("on", [(0, 12), (1, 13)]), ("off", [(0,), (1,)])])
 def test_smt_modes(two_cores, mode, expected):
     runner = MockRunner()
     _, stats, _ = orchestrate(two_cores, runner, hyperthreading_mode=mode, cycles=1)
-    assert [r.cpus for r in runner.requests] == expected
+    assert [tuple(r.cpus) for r in runner.requests] == expected
     assert [stats[i].passes for i in (0, 1)] == [1, 1]
 
 
@@ -76,7 +76,7 @@ def test_smt_cycle_phases(two_cores):
     runner = MockRunner()
     orchestrate(two_cores, runner, selected=[two_cores[0]], hyperthreading_mode="cycle", cycles=4)
     # T0 -> T1 -> both -> wrap to T0
-    assert [r.cpus for r in runner.requests] == [[0], [12], [0, 12], [0]]
+    assert [tuple(r.cpus) for r in runner.requests] == [(0,), (12,), (0, 12), (0,)]
 
 
 def test_session_info_and_requests(two_cores):
@@ -124,7 +124,7 @@ def test_interrupted_run_is_not_a_failure(two_cores):
 def test_failed_core_is_skipped_in_later_cycles(two_cores):
     runner = MockRunner({(0, 12): make_result(RunStatus.CRASH)})
     _, stats, presenter = orchestrate(two_cores, runner, cycles=2)
-    assert [r.cpus for r in runner.requests] == [[0, 12], [1, 13], [1, 13]]
+    assert [tuple(r.cpus) for r in runner.requests] == [(0, 12), (1, 13), (1, 13)]
     assert stats[0].failures == 1
     assert stats[1].passes == 2
     assert any("[Cycle 2] Skipping Core 0" in text for text in presenter.texts())
