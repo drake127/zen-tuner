@@ -12,17 +12,23 @@ WORKER_RT_PRIORITY = 40
 
 
 @contextlib.contextmanager
-def thread_rt_priority(priority: int) -> Iterator[None]:
-    """Runs the block with the calling thread at SCHED_RR priority (when permitted), then restores its policy."""
+def thread_rt_priority(priority: int) -> Iterator[bool]:
+    """
+    Runs the block with the calling thread at SCHED_RR priority (when permitted), then restores its policy.
+    Yields True if SCHED_RR was applied, False if the OS denied permission.
+    """
     old_policy = os.sched_getscheduler(0)
     old_param = os.sched_getparam(0)
+    applied = False
     with contextlib.suppress(OSError):
         os.sched_setscheduler(0, os.SCHED_RR, os.sched_param(priority))
+        applied = True
     try:
-        yield
+        yield applied
     finally:
-        with contextlib.suppress(OSError):
-            os.sched_setscheduler(0, old_policy, old_param)
+        if applied:
+            with contextlib.suppress(OSError):
+                os.sched_setscheduler(0, old_policy, old_param)
 
 
 @contextlib.contextmanager

@@ -16,7 +16,7 @@ import time
 
 import pytest
 
-from lib.models import RunStatus, TestRequest
+from lib.models import PhysicalCore, RunStatus, TestRequest
 from runners import RUNNER_CLASSES, RunnerUnavailableError, get_runner, parse_duration
 from runners.base import RunContext
 from runners.prime95 import (
@@ -532,6 +532,18 @@ def test_unavailable_binary():
     runner = Prime95Runner(binary_path="/nonexistent/mprime")
     with pytest.raises(RunnerUnavailableError):
         runner.run_test(TestRequest(cpus=ONE_CPU, parameters=PRIME95_PARAMS))
+
+
+def test_cli_returns_exit_code_1_when_engine_binary_missing(monkeypatch, capsys):
+    import zen_tuner
+
+    monkeypatch.setattr(sys, "argv", ["zen_tuner.py", "--runner", "prime95"])
+    monkeypatch.setattr(zen_tuner, "discover_topology", lambda: [PhysicalCore(0, 0, 0, [0])])
+    monkeypatch.setattr(Prime95Runner, "is_available", lambda self: False)
+    with pytest.raises(SystemExit) as exc:
+        zen_tuner.main()
+    assert exc.value.code == 1
+    assert "binary is not available" in capsys.readouterr().err
 
 
 def test_error_takes_precedence_over_cancel_during_shutdown(listener):

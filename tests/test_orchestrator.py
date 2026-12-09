@@ -214,6 +214,15 @@ def test_unreadable_kernel_log_is_announced(two_cores):
     assert "[!] /nonexistent/kmsg is not readable; hardware errors are not monitored." in presenter.texts()
 
 
+def test_sched_rr_failure_is_announced(two_cores, monkeypatch):
+    def deny(*_args):
+        raise PermissionError("Operation not permitted")
+
+    monkeypatch.setattr("lib.sched.os.sched_setscheduler", deny)
+    _, _, presenter = orchestrate(two_cores, cycles=1)
+    assert any("Unable to set SCHED_RR real-time priority" in text for text in presenter.texts())
+
+
 def test_stats_snapshot_is_immutable_across_accumulations(two_cores):
     presenter = Presenter(two_cores)
     orch = ZenTunerOrchestrator([Engine(MockRunner(), None, "mock")], two_cores, presenter=presenter)
