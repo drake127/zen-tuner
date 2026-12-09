@@ -5,6 +5,7 @@ Samples per-core SMU telemetry under load and watches the kernel kmsg ring buffe
 
 from collections.abc import Callable
 import contextlib
+import dataclasses
 import errno
 import os
 import re
@@ -61,25 +62,28 @@ class CoreTelemetryMonitor:
         return sample
 
 
+def _parse_kmsg_line(record: str) -> tuple[float | None, MceEvent | None]:
+    # Continuation lines carry key=value dictionary entries and start with a space.
+    if record.startswith(" "):
+        return None, None
+    header, sep, message = record.partition(";")
+    if not sep:
+        header, message = "", record
+    fields = header.split(",")
+    raw_ts = int(fields[2]) / 1e6 if len(fields) > 2 and fields[2].isdigit() else None
+    message = message.strip()
+    if not any(marker in message.lower() for marker in MCE_LINE_MARKERS):
+        return raw_ts, None
+    m = MCE_CPU_PATTERN.search(message)
+    return raw_ts, MceEvent(cpu=int(m.group(1)) if m else None, message=message, timestamp_s=raw_ts)
+
+
 def parse_kmsg_record(record: str) -> MceEvent | None:
     """
     Parses one /dev/kmsg record ("<prio>,<seq>,<usec>,<flags>;<message>") into an MceEvent if it reports a
     hardware error. The timestamp is the kernel log clock, comparable with kernel_clock().
     """
-    # Continuation lines carry key=value dictionary entries and start with a space.
-    if record.startswith(" "):
-        return None
-    header, sep, message = record.partition(";")
-    if not sep:
-        header, message = "", record
-    message = message.strip()
-    if not any(marker in message.lower() for marker in MCE_LINE_MARKERS):
-        return None
-
-    fields = header.split(",")
-    timestamp_s = int(fields[2]) / 1e6 if len(fields) > 2 and fields[2].isdigit() else None
-    m = MCE_CPU_PATTERN.search(message)
-    return MceEvent(cpu=int(m.group(1)) if m else None, message=message, timestamp_s=timestamp_s)
+    return _parse_kmsg_line(record)[1]
 
 
 class KernelErrorMonitor:
@@ -95,6 +99,7 @@ class KernelErrorMonitor:
         self._fd: int | None = None
         self._thread: threading.Thread | None = None
         self._running = False
+        self._clock_offset: float | None = None
 
     def __enter__(self) -> Self:
         self.start()
@@ -142,9 +147,17 @@ class KernelErrorMonitor:
                 # A FIFO without writers reports EOF; /dev/kmsg never does.
                 time.sleep(KMSG_POLL_INTERVAL_S)
                 return
+            now = kernel_clock()
             for record in raw.decode("utf-8", errors="replace").splitlines():
-                event = parse_kmsg_record(record)
+                raw_ts, event = _parse_kmsg_line(record)
+                if raw_ts is not None:
+                    # sched_clock and MONOTONIC_RAW drift negligibly; the minimum (now - raw_ts)
+                    # tracks their fixed boot offset while excluding delayed record delivery.
+                    offset = now - raw_ts
+                    self._clock_offset = offset if self._clock_offset is None else min(self._clock_offset, offset)
                 if event:
+                    if event.timestamp_s is not None and self._clock_offset is not None:
+                        event = dataclasses.replace(event, timestamp_s=event.timestamp_s + self._clock_offset)
                     self.callback(event)
 
     def close(self) -> None:

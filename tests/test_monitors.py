@@ -110,6 +110,23 @@ def test_monitor_reports_records_from_device(tmp_path):
     assert [e.cpu for e in received] == [None, 5]
 
 
+def test_monitor_calibrates_kmsg_clock_offset(tmp_path, monkeypatch):
+    fifo = tmp_path / "kmsg"
+    os.mkfifo(fifo)
+    received, first_read, done = [], threading.Event(), threading.Event()
+    monkeypatch.setattr(
+        "lib.monitors.kernel_clock", lambda: 104.5 if first_read.is_set() else (first_read.set() or 102.5)
+    )
+    with KernelErrorMonitor(lambda ev: received.append(ev) or done.set(), kmsg_path=str(fifo)), open(fifo, "w") as f:
+        f.write("6,1,100000000,-;eth0: Link is Up\n")
+        f.flush()
+        assert first_read.wait(5.0)
+        f.write("0,2,101000000,-;mce: [Hardware Error]: CPU 3: Machine Check\n")
+        f.flush()
+        assert done.wait(5.0)
+    assert received[0].timestamp_s == pytest.approx(103.5)
+
+
 def test_unavailable_device():
     with KernelErrorMonitor(lambda event: None, kmsg_path="/nonexistent/kmsg") as mon:
         assert not mon.available
