@@ -6,8 +6,7 @@ and the UI thread that renders it.
 from collections import deque
 import threading
 
-from lib.ui import strip_ansi
-from lib.views import Tone
+from lib.ui import Tone, strip_ansi
 
 
 class LogBuffer:
