@@ -165,6 +165,7 @@ class _Supervision:
     returncode: int | None
     stop_reason: RunStatus | None
     elapsed_seconds: float
+    killed: bool = False
 
 
 class StressRunner(abc.ABC):
@@ -254,21 +255,21 @@ class StressRunner(abc.ABC):
         # The child gets its own process group: terminal Ctrl+C reaches only the controller, which then stops
         # the engine deliberately (and the whole group, including helper processes the engine may fork).
         if self.use_pty:
-            master_fd, slave_fd = pty.openpty()
-            try:
-                proc = subprocess.Popen(cmd, cwd=work_dir, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd,
-                                        process_group=0)
-            except BaseException:
-                os.close(master_fd)
-                raise
-            finally:
-                os.close(slave_fd)
-            return proc, _ProcessOutput(master_fd)
-
-        proc = subprocess.Popen(cmd, cwd=work_dir, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, process_group=0)
-        assert proc.stdout is not None
-        return proc, _ProcessOutput(os.dup(proc.stdout.fileno()))
+            read_fd, child_fd = pty.openpty()
+            stdin_fd: int = child_fd
+        else:
+            read_fd, child_fd = os.pipe()
+            stdin_fd = subprocess.DEVNULL
+        try:
+            proc = subprocess.Popen(
+                cmd, cwd=work_dir, stdin=stdin_fd, stdout=child_fd, stderr=child_fd, process_group=0
+            )
+        except BaseException:
+            os.close(read_fd)
+            raise
+        finally:
+            os.close(child_fd)
+        return proc, _ProcessOutput(read_fd)
 
     def _supervise(
         self,
@@ -281,11 +282,14 @@ class StressRunner(abc.ABC):
     ) -> _Supervision:
         """Runs the engine until it exits; stops it once done, on error, or on cancellation."""
         start = time.monotonic()
-        with inherited_scheduling(request.cpus):
-            proc, output = self._spawn(cmd, work_dir)
+        proc: subprocess.Popen | None = None
+        output: _ProcessOutput | None = None
         stop_reason: RunStatus | None = None
         stop_deadline = 0.0
+        killed = False
         try:
+            with inherited_scheduling(request.cpus):
+                proc, output = self._spawn(cmd, work_dir)
             while True:
                 for line in output.read_lines(POLL_INTERVAL_S):
                     parser.handle_line(line)
@@ -315,23 +319,27 @@ class StressRunner(abc.ABC):
                         _signal_group(proc, self.stop_signal)
                         stop_deadline = time.monotonic() + STOP_TIMEOUT_S
                 elif time.monotonic() > stop_deadline:
+                    killed = True
                     _signal_group(proc, signal.SIGKILL)
         finally:
-            # Kill the whole group, including helper processes the engine may have left behind, then reap.
-            _signal_group(proc, signal.SIGKILL)
-            proc.wait()
-            output.close()
-            if proc.stdout is not None:
-                proc.stdout.close()
-        return _Supervision(proc.returncode, stop_reason, time.monotonic() - start)
+            if proc is not None:
+                # Kill the whole group, including helper processes the engine may have left behind, then reap.
+                _signal_group(proc, signal.SIGKILL)
+                proc.wait()
+            if output is not None:
+                output.close()
+        assert proc is not None
+        return _Supervision(proc.returncode, stop_reason, time.monotonic() - start, killed)
 
-    @staticmethod
-    def _classify(run: _Supervision, parser: OutputParser, context: RunContext) -> tuple[RunStatus, str | None]:
+    def _classify(self, run: _Supervision, parser: OutputParser, context: RunContext) -> tuple[RunStatus, str | None]:
         if parser.errors:
             return RunStatus.ERROR, parser.errors[0]
         if run.stop_reason == RunStatus.INTERRUPTED or (run.stop_reason is None and context.cancel.is_set()):
             return RunStatus.INTERRUPTED, "Test interrupted by user"
-        if run.stop_reason is None and run.returncode:
+        expected_signals = {-self.stop_signal} | ({-signal.SIGKILL} if run.killed else set())
+        if run.returncode and (
+            run.stop_reason is None or (run.stop_reason == RunStatus.PASS and run.returncode not in expected_signals)
+        ):
             if run.returncode < 0:
                 sig = -run.returncode
                 return RunStatus.CRASH, f"Process terminated by signal {sig} ({signal.strsignal(sig)})"

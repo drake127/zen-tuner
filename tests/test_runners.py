@@ -532,3 +532,26 @@ def test_error_takes_precedence_over_cancel_during_shutdown(listener):
     result = run(scripted(Prime95Runner, script), PRIME95_PARAMS, listener, context=ctx)
     assert result.status == RunStatus.ERROR
     assert result.work_dir is not None
+
+
+@pytest.mark.parametrize(
+    "action, message",
+    [
+        ("os.kill(os.getpid(), signal.SIGSEGV)", "signal 11"),
+        ("sys.exit(3)", "code 3"),
+    ],
+    ids=["segfault", "exit-code"],
+)
+def test_crash_during_pass_shutdown_is_not_masked(listener, action, message):
+    script = f"""
+        import os, signal, sys, time
+        def stop(signum, frame):
+            {action}
+        signal.signal(signal.SIGINT, stop)
+        print("Self-test 4K passed!", flush=True)
+        time.sleep(60)
+    """
+    result = run(scripted(Prime95Runner, script), PRIME95_PARAMS, listener)
+    assert result.status == RunStatus.CRASH
+    assert message in result.error_message
+    assert result.work_dir is not None
