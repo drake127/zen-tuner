@@ -251,6 +251,23 @@ def test_main_exit_codes_cycle_and_curses_fallback(tmp_path, monkeypatch, capsys
     assert zen_tuner.main() == 130
 
 
+def test_default_log_dir(monkeypatch, tmp_path):
+    # Writable checkout dir -> <checkout>/logs
+    checkout = tmp_path / "repo"
+    checkout.mkdir()
+    monkeypatch.setattr(zen_tuner, "__file__", str(checkout / "zen_tuner.py"))
+    assert zen_tuner.default_log_dir() == str(checkout / "logs")
+
+    # Installed under /usr -> /var/log/zen-tuner for root, XDG_STATE_HOME for unprivileged users
+    monkeypatch.setattr(zen_tuner, "__file__", "/usr/lib/zen-tuner/zen_tuner.py")
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    assert zen_tuner.default_log_dir() == "/var/log/zen-tuner"
+
+    monkeypatch.setattr(os, "geteuid", lambda: 1000)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    assert zen_tuner.default_log_dir() == str(tmp_path / "state" / "zen-tuner" / "logs")
+
+
 # Configuration files
 
 @pytest.mark.parametrize(

@@ -10,6 +10,7 @@ import argparse
 import curses
 import datetime
 import os
+from pathlib import Path
 import sys
 from typing import Any
 
@@ -21,6 +22,17 @@ from lib.topology import TopologyError, discover_topology, parse_core_selection
 from lib.tui import CursesPresenter
 from lib.ui import Logger
 from runners import RUNNER_CLASSES, get_runner
+
+
+def default_log_dir() -> str:
+    """Returns logs/ next to zen_tuner.py in a checkout, or /var/log/zen-tuner (root) / XDG state dir."""
+    app_dir = Path(__file__).resolve().parent
+    if os.access(app_dir, os.W_OK) and not str(app_dir).startswith("/usr/"):
+        return str(app_dir / "logs")
+    if os.geteuid() == 0:
+        return "/var/log/zen-tuner"
+    state_home = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.path.join(state_home, "zen-tuner", "logs")
 
 
 def positive_int(value: str) -> int:
@@ -61,7 +73,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Stop testing immediately on first error (default: False)",
     )
     parser.add_argument(
-        "--log-dir", type=str, default=None, help="Directory for session log files (default: logs/ next to zen_tuner.py)"
+        "--log-dir",
+        type=str,
+        default=None,
+        help=(
+            "Directory for session log files "
+            "(default: logs/ in checkout, /var/log/zen-tuner or XDG state dir when installed)"
+        ),
     )
     parser.add_argument(
         "--runner",
@@ -108,7 +126,7 @@ def main() -> int:
             parser.exit(1, f"[ERROR] Stress engine '{engine.runner.name}' binary is not available\n")
 
     ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    log_dir = args.log_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
+    log_dir = args.log_dir or default_log_dir()
     log_file = os.path.join(log_dir, f"zen_tuner_{ts}.log")
 
     try:
