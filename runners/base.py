@@ -23,7 +23,7 @@ import tempfile
 import time
 from typing import Any, ClassVar
 
-from lib.events import Engine, RunContext, TestEventListener  # noqa: F401
+from lib.events import RunContext, TestEventListener
 from lib.models import RunResult, RunStatus, TestRequest
 from lib.monitors import CoreTelemetryMonitor
 from lib.sched import inherited_scheduling

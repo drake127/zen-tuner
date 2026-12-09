@@ -8,7 +8,6 @@ from dataclasses import dataclass, replace
 import sys
 import threading
 import time
-from typing import Self
 
 from lib.models import (
     STRETCH_THRESHOLD_MHZ,
@@ -63,13 +62,6 @@ class Presenter:
         self.ht_label = ""
         self.core_start_time = 0.0
         self._state_lock = threading.Lock()
-
-    def __enter__(self) -> Self:
-        self.start()
-        return self
-
-    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
-        self.close()
 
     def start(self) -> None:
         """Acquires the output device; the base presenter has none."""

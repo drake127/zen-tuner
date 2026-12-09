@@ -16,9 +16,10 @@ import time
 import pytest
 
 from conftest import RecordingListener, make_result
+from lib.events import RunContext
 from lib.models import CoreStats, FailedRun, PhysicalCore, RunStatus, TestRequest
-from runners import RUNNER_CLASSES, RunnerUnavailableError, get_runner, parse_duration
-from runners.base import RunContext
+from runners import RUNNER_CLASSES, get_runner
+from runners.base import RunnerUnavailableError, parse_duration
 from runners.prime95 import (
     PRIME95_MAX_FFT_K,
     FFTConfig,
