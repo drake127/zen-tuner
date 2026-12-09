@@ -24,9 +24,6 @@ line-length = 120
 select = ["E", "F", "I", "UP", "B", "SIM", "PERF", "RUF"]
 ignore = ["E501"]
 
-[tool.ruff.lint.per-file-ignores]
-"tools/*.py" = ["E402"]
-
 [tool.ruff.lint.isort]
 force-sort-within-sections = true
 known-first-party = ["conftest", "lib", "runners"]

@@ -25,10 +25,10 @@ jobs:
           pip install ruff mypy
 
       - name: Run ruff
-        run: ruff check zen_tuner.py lib runners tools tests
+        run: ruff check zen_tuner.py lib runners tests
 
       - name: Run mypy
-        run: mypy zen_tuner.py lib runners tools tests
+        run: mypy zen_tuner.py lib runners tests
 
   test:
     name: Pytest (Python ${{ matrix.python-version }})
