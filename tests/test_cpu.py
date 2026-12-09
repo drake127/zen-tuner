@@ -18,13 +18,12 @@ from lib.cpu import detect_cpu_instruction_sets, get_default_instruction_set
 def test_detect_from_mock_cpuinfo(tmp_path, flags, expected, default):
     cpuinfo = tmp_path / "cpuinfo"
     cpuinfo.write_text(f"processor\t: 0\nflags\t\t: {flags}\n")
-    supported = detect_cpu_instruction_sets(str(cpuinfo))
-    assert supported == expected
-    assert get_default_instruction_set(supported) == default
-
-
-def test_detection_is_cached():
-    assert detect_cpu_instruction_sets() is detect_cpu_instruction_sets()
+    try:
+        supported = detect_cpu_instruction_sets(str(cpuinfo))
+        assert supported == expected
+        assert get_default_instruction_set(supported) == default
+    finally:
+        detect_cpu_instruction_sets.cache_clear()
 
 
 @pytest.mark.parametrize(

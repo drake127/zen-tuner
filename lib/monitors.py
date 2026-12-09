@@ -36,12 +36,19 @@ def kernel_clock() -> float:
 class CoreTelemetryMonitor:
     """Samples SMU telemetry of one physical core while it is under full load."""
 
-    def __init__(self, smu_monitor: RyzenSmuMonitor, core_idx: int, sample_interval: float = 1.0):
+    def __init__(
+        self,
+        smu_monitor: RyzenSmuMonitor,
+        core_idx: int,
+        sample_interval: float = 1.0,
+        clock: Callable[[], float] = time.monotonic,
+    ):
         self.smu_monitor = smu_monitor
         self.core_idx = core_idx
         self.sample_interval = sample_interval
+        self._clock = clock
         self.samples: list[TelemetrySample] = []
-        self._last_sample_time = time.monotonic()
+        self._last_sample_time = clock()
 
     @property
     def summary(self) -> TelemetrySummary | None:
@@ -49,7 +56,7 @@ class CoreTelemetryMonitor:
 
     def poll(self) -> TelemetrySample | None:
         """Takes a sample when the interval elapsed and the core is fully loaded; returns the new sample."""
-        now = time.monotonic()
+        now = self._clock()
         if now - self._last_sample_time < self.sample_interval:
             return None
         self._last_sample_time = now

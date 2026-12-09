@@ -51,8 +51,8 @@ def make_snapshot(slots: list[CoreSmuMetrics]) -> SmuSnapshot:
         edc_a=80.0, edc_limit_a=140.0, soc_voltage_v=0.9750, vddp_voltage_v=0.8471, vddg_ccd_voltage_v=0.8471,
         vddg_iod_voltage_v=0.8973,
     )
-    return SmuSnapshot(cores={s.core_idx: s for s in slots if s.is_enabled}, package=package, pm_version=0x380805,
-                       slots=tuple(slots))
+    return SmuSnapshot(cores={s.core_idx: s for s in slots if s.is_enabled and s.core_idx is not None},
+                       package=package, pm_version=0x380805, slots=tuple(slots))
 
 
 def make_sample(target: float = 4850.0, effective: float = 4850.0) -> TelemetrySample:
@@ -60,7 +60,9 @@ def make_sample(target: float = 4850.0, effective: float = 4850.0) -> TelemetryS
 
 
 def make_summary(target: float = 4850.0, effective: float = 4850.0) -> TelemetrySummary:
-    return TelemetrySummary.from_samples([make_sample(target, effective)])
+    summary = TelemetrySummary.from_samples([make_sample(target, effective)])
+    assert summary is not None
+    return summary
 
 
 def make_result(status: RunStatus = RunStatus.PASS, **overrides) -> RunResult:
