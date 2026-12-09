@@ -38,16 +38,17 @@ MIN_WIDTH = 70
 MIN_HEIGHT = 15
 TICK_S = 0.1
 
-TONE_PAIRS: dict[Tone, int] = {
-    Tone.DEFAULT: 0,
-    Tone.PASS: 1,
-    Tone.FAIL: 2,
-    Tone.WARN: 3,
-    Tone.ACTIVE: 4,
-    Tone.HEADER: 5,
-    Tone.DISABLED: 6,
-    Tone.SILVER: 7,
+# Tone -> curses foreground colour (None = dark gray on >8-color terminals, white otherwise).
+TONE_COLORS: dict[Tone, int | None] = {
+    Tone.PASS: curses.COLOR_GREEN,
+    Tone.FAIL: curses.COLOR_RED,
+    Tone.WARN: curses.COLOR_YELLOW,
+    Tone.ACTIVE: curses.COLOR_CYAN,
+    Tone.HEADER: curses.COLOR_MAGENTA,
+    Tone.DISABLED: None,
+    Tone.SILVER: curses.COLOR_WHITE,
 }
+TONE_PAIRS: dict[Tone, int] = {Tone.DEFAULT: 0, **{tone: idx for idx, tone in enumerate(TONE_COLORS, start=1)}}
 BOLD_TONES = (Tone.PASS, Tone.FAIL, Tone.WARN, Tone.ACTIVE)
 
 
@@ -138,18 +139,9 @@ class CursesPresenter(Presenter):
         except curses.error:
             bg = curses.COLOR_BLACK
         gray = 8 if curses.COLORS > 8 else curses.COLOR_WHITE
-        palette = {
-            Tone.PASS: curses.COLOR_GREEN,
-            Tone.FAIL: curses.COLOR_RED,
-            Tone.WARN: curses.COLOR_YELLOW,
-            Tone.ACTIVE: curses.COLOR_CYAN,
-            Tone.HEADER: curses.COLOR_MAGENTA,
-            Tone.DISABLED: gray,
-            Tone.SILVER: curses.COLOR_WHITE,
-        }
-        for tone, fg in palette.items():
+        for tone, color in TONE_COLORS.items():
             with contextlib.suppress(curses.error):
-                curses.init_pair(TONE_PAIRS[tone], fg, bg)
+                curses.init_pair(TONE_PAIRS[tone], gray if color is None else color, bg)
 
     # Presenter output
 
@@ -193,6 +185,25 @@ class CursesPresenter(Presenter):
                 self._dirty = False
                 self._render(clear)
 
+    def _apply_scroll_key(self, key: int) -> bool:
+        """Applies a scroll/navigation key to the log buffer. Returns True if the key was handled."""
+        vis = self._log_visible
+        if key == curses.KEY_HOME:
+            self.log.scroll_to_oldest(vis)
+            return True
+        if key == curses.KEY_END:
+            self.log.follow()
+            return True
+        delta = {curses.KEY_UP: 3, curses.KEY_DOWN: -3, curses.KEY_PPAGE: vis, curses.KEY_NPAGE: -vis}.get(key)
+        if delta is None and key == curses.KEY_MOUSE:
+            with contextlib.suppress(curses.error):
+                bstate = curses.getmouse()[4]
+                delta = 3 if bstate & curses.BUTTON4_PRESSED else (-3 if bstate & curses.BUTTON5_PRESSED else None)
+        if delta is None:
+            return False
+        self.log.scroll(delta, vis)
+        return True
+
     def _handle_input(self) -> tuple[bool, bool]:
         """Processes all pending keys. Returns (clear, got_key); clear means the screen must be fully cleared."""
         scr = self._stdscr
@@ -211,30 +222,9 @@ class CursesPresenter(Presenter):
             if key == curses.KEY_RESIZE:
                 curses.update_lines_cols()
                 clear = True
-            elif key == curses.KEY_UP:
-                self.log.scroll(3, self._log_visible)
-            elif key == curses.KEY_DOWN:
-                self.log.scroll(-3, self._log_visible)
-            elif key == curses.KEY_PPAGE:
-                self.log.scroll(self._log_visible, self._log_visible)
-            elif key == curses.KEY_NPAGE:
-                self.log.scroll(-self._log_visible, self._log_visible)
-            elif key == curses.KEY_HOME:
-                self.log.scroll_to_oldest(self._log_visible)
-            elif key == curses.KEY_END:
-                self.log.follow()
-            elif key == curses.KEY_MOUSE:
-                try:
-                    bstate = curses.getmouse()[4]
-                except curses.error:
-                    continue
-                if bstate & curses.BUTTON4_PRESSED:
-                    self.log.scroll(3, self._log_visible)
-                elif bstate & curses.BUTTON5_PRESSED:
-                    self.log.scroll(-3, self._log_visible)
-            else:
-                continue
-            self._dirty = True
+                self._dirty = True
+            elif self._apply_scroll_key(key):
+                self._dirty = True
         return clear, got_key
 
     # Rendering
@@ -295,6 +285,18 @@ class CursesPresenter(Presenter):
 
     def _centered(self, y: int, max_x: int, text: str, attr: int) -> None:
         self._put(y, max(0, (max_x - len(text)) // 2), text, attr)
+
+    def _rule_line(self, y: int, x: int, width: int, title: str, attr: int, suffix: str = "") -> None:
+        """Draws a single-line horizontal rule filled with '─' between title and optional suffix."""
+        avail = max(0, width)
+        fill = max(0, avail - len(title) - len(suffix))
+        self._put(y, x, (title + "─" * fill + suffix)[:avail], attr)
+
+    def _draw_borders(self, top: int, height: int, *cols: int) -> None:
+        """Draws vertical pane borders across height rows at the given column positions."""
+        for r in range(height):
+            for x in cols:
+                self._put(top + r, x, "│", curses.A_DIM)
 
     def _draw_header(self, max_x: int, state: UiState) -> int:
         """Draws title, progress and SMU package bars. Returns the first row below the header."""
@@ -357,25 +359,18 @@ class CursesPresenter(Presenter):
         self._log_visible = visible
         lines, offset = self.log.view(visible)
 
-        title = "─ Progress & Validation Log "
-        if offset:
-            hint = f" ↑ {offset} lines | End=follow ─"
-            title += "─" * max(0, width - len(title) - len(hint) - 2) + hint
-        else:
-            title += "─" * max(0, width - len(title) - 2)
-        self._put(top, left + 1, title[: width - 2], curses.A_BOLD if offset else curses.A_DIM)
+        suffix = f" ↑ {offset} lines | End=follow ─" if offset else ""
+        rule_attr = curses.A_BOLD if offset else curses.A_DIM
+        self._rule_line(top, left + 1, width - 2, "─ Progress & Validation Log ", rule_attr, suffix)
 
         for row, (text, tone) in enumerate(lines):
             self._put(top + 1 + row, left + 1, text[: width - 3], self._attr(tone, bold=tone in BOLD_TONES))
 
-        for r in range(height):
-            self._put(top + r, left, "│", curses.A_DIM)
-            self._put(top + r, left + width - 1, "│", curses.A_DIM)
+        self._draw_borders(top, height, left, left + width - 1)
 
     def _draw_cores_pane(self, top: int, left: int, height: int, width: int, state: UiState) -> None:
         snap = self.last_smu_snapshot
-        title = "─ Core Telemetry " if snap else "─ Physical Cores "
-        self._put(top, left, title + "─" * max(0, width - len(title) - 1), curses.A_DIM)
+        self._rule_line(top, left, width - 1, "─ Core Telemetry " if snap else "─ Physical Cores ", curses.A_DIM)
 
         active_idx = state.current_core.core_idx if state.current_core else None
         if snap is not None and snap.slots:
@@ -410,17 +405,14 @@ class CursesPresenter(Presenter):
                 if y >= bottom:
                     break
                 current_ccd = ccd
-                ccd_title = f"── CCD {ccd} "
-                divider = ccd_title + "─" * max(0, width - len(ccd_title) - 2)
-                self._put(y, left + 1, divider[: width - 2], self._attr(Tone.HEADER, bold=True))
+                self._rule_line(y, left + 1, width - 2, f"── CCD {ccd} ", self._attr(Tone.HEADER, bold=True))
                 y += 1
             if y >= bottom:
                 break
             self._draw_core_row(y, left, width, columns, row)
             y += 1
 
-        for r in range(height):
-            self._put(top + r, left + width - 1, "│", curses.A_DIM)
+        self._draw_borders(top, height, left + width - 1)
 
     def _draw_core_row(self, y: int, left: int, width: int, columns: tuple[Column, ...], row: CoreRow) -> None:
         avail = width - 2
