@@ -26,14 +26,12 @@ PM_TABLE_CORE_SLOTS = 16
 PM_TABLE_READ_SIZE = 4096
 
 # Supported PM Table Versions
-# Zen 3 (Ryzen 5000 / Vermeer, Milan, Chagall)
+# Zen 3 (Ryzen 5000 / 2-CCD Vermeer)
 PM_VER_ZEN3_VERMEER_1 = 0x380804
 PM_VER_ZEN3_VERMEER_2 = 0x380805
-PM_VER_ZEN3_GENERIC = 0x380000
 
-# Zen 2 (Ryzen 3000 / Matisse, Castle Peak, Rome)
+# Zen 2 (Ryzen 3000 / 2-CCD Matisse)
 PM_VER_ZEN2_MATISSE = 0x240803
-PM_VER_ZEN2_GENERIC = 0x240000
 
 # Zen 1 / Zen+ (Ryzen 1000/2000 / Summit Ridge, Pinnacle Ridge)
 PM_VER_ZEN1_GENERIC = 0x000100
@@ -165,12 +163,10 @@ OFFSETS_MAP: dict[int, SmuTableOffsets] = {
         core_power=169, core_voltage=185, core_temp=201, core_fit=217, core_iddmax=233,
         core_freq=249, core_freq_eff=265, core_c0=281, core_cc1=297, core_cc6=313,
     ),
-    # Zen 3 (Vermeer AGESA v2 - 0x380805, and Ryzen 5000 / Milan / Chagall generic fallback)
+    # Zen 3 (Vermeer AGESA v2 - 0x380805)
     PM_VER_ZEN3_VERMEER_2: _ZEN3_V2_OFFSETS,
-    PM_VER_ZEN3_GENERIC: _ZEN3_V2_OFFSETS,
-    # Zen 2 (Matisse / Castle Peak 0x240803, and Ryzen 3000 / Rome generic fallback)
+    # Zen 2 (Matisse 0x240803)
     PM_VER_ZEN2_MATISSE: _ZEN2_OFFSETS,
-    PM_VER_ZEN2_GENERIC: _ZEN2_OFFSETS,
     # Zen 1 / Zen+ (Summit Ridge / Pinnacle Ridge)
     PM_VER_ZEN1_GENERIC: _ZEN1_OFFSETS,
     PM_VER_ZEN1_PLUS: replace(_ZEN1_OFFSETS, soc_voltage=24, vddp_voltage=15),
@@ -178,20 +174,8 @@ OFFSETS_MAP: dict[int, SmuTableOffsets] = {
 
 
 def get_smu_table_offsets(version: int) -> SmuTableOffsets | None:
-    """
-    Resolves SmuTableOffsets for a given PM table version.
-    Performs exact lookup first, then matches architecture family prefixes (Zen 1, Zen 2, Zen 3).
-    """
-    if version in OFFSETS_MAP:
-        return OFFSETS_MAP[version]
-
-    prefix_24 = version & 0xFF0000
-    if prefix_24 in (0x380000, 0x2D0000):
-        return OFFSETS_MAP[PM_VER_ZEN3_GENERIC]
-    if prefix_24 in (0x240000, 0x370000):
-        return OFFSETS_MAP[PM_VER_ZEN2_GENERIC]
-
-    return None
+    """Resolves verified SmuTableOffsets for a given PM table version; unknown layouts return None."""
+    return OFFSETS_MAP.get(version)
 
 
 def read_float(buffer: bytes, index: int | None) -> float | None:
@@ -238,7 +222,7 @@ def parse_pm_table_buffer(
 
     # Tables without FIT/IDDMAX limits (Zen 1) or synthetic buffers: assume slots are populated in order
     if not enabled_slots:
-        enabled_slots = list(range(core_count or PM_TABLE_CORE_SLOTS))
+        enabled_slots = list(range(min(core_count or PM_TABLE_CORE_SLOTS, PM_TABLE_CORE_SLOTS)))
 
     if core_count is not None:
         enabled_slots = enabled_slots[:core_count]
