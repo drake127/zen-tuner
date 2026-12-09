@@ -175,17 +175,17 @@ class ZenTunerOrchestrator:
             cycle_num += 1
 
     @staticmethod
-    def _resolve_test_cpus(core: PhysicalCore, mode: str, cycle_num: int) -> tuple[list[int], str]:
+    def _resolve_test_cpus(core: PhysicalCore, mode: str, cycle_num: int) -> tuple[tuple[int, ...], str]:
         cpus = core.logical_cpus
         if mode == "off" or len(cpus) == 1:
-            return [cpus[0]], f"1T (CPU {cpus[0]})"
+            return (cpus[0],), f"1T (CPU {cpus[0]})"
         all_label = f"{len(cpus)}T (CPUs {'+'.join(map(str, cpus))})"
         if mode == "on":
             return cpus, all_label
 
         phase = (cycle_num - 1) % 3
         if phase < 2:
-            return [cpus[phase]], f"Phase {phase + 1}/3: 1T (CPU {cpus[phase]})"
+            return (cpus[phase],), f"Phase {phase + 1}/3: 1T (CPU {cpus[phase]})"
         return cpus, f"Phase 3/3: {all_label}"
 
     def _accumulate_stats(self, core_idx: int, result: RunResult, cycle_num: int, runner_name: str) -> None:
@@ -197,8 +197,10 @@ class ZenTunerOrchestrator:
             passes=prev.passes + int(result.passed),
             verified_iterations=prev.verified_iterations + result.completed_iterations,
             total_duration=prev.total_duration + result.elapsed_seconds,
-            failed_runs=prev.failed_runs if result.passed else [
+            failed_runs=prev.failed_runs if result.passed else (
                 *prev.failed_runs, FailedRun(cycle_num, runner_name, result)
-            ],
-            runs_telemetry=[*prev.runs_telemetry, result.telemetry] if result.telemetry is not None else prev.runs_telemetry,
+            ),
+            runs_telemetry=(
+                (*prev.runs_telemetry, result.telemetry) if result.telemetry is not None else prev.runs_telemetry
+            ),
         )

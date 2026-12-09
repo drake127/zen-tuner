@@ -12,7 +12,7 @@ from lib.topology import TopologyError, discover_topology, parse_core_selection
 def cores() -> list[PhysicalCore]:
     layout = [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (8, 1), (9, 1)]
     return [
-        PhysicalCore(core_idx=i, hardware_core_id=hw, ccd_id=ccd, logical_cpus=[i, i + 12])
+        PhysicalCore(core_idx=i, hardware_core_id=hw, ccd_id=ccd, logical_cpus=(i, i + 12))
         for i, (hw, ccd) in enumerate(layout)
     ]
 
@@ -62,8 +62,8 @@ def test_discover_topology_mocked_sysfs(tmp_path):
     discovered = discover_topology(sysfs_root=str(tmp_path))
     assert [c.hardware_core_id for c in discovered] == [0, 1, 8]
     assert [c.core_idx for c in discovered] == [0, 1, 2]
-    assert discovered[0].logical_cpus == [0, 2]
-    assert discovered[2].logical_cpus == [1, 3]
+    assert discovered[0].logical_cpus == (0, 2)
+    assert discovered[2].logical_cpus == (1, 3)
     assert discovered[2].ccd_id == 1
 
 
@@ -94,7 +94,7 @@ def test_discover_topology_keeps_identical_core_ids_on_different_ccds_separate(t
 
     discovered = discover_topology(sysfs_root=str(tmp_path))
     assert len(discovered) == 2
-    assert [(c.ccd_id, c.logical_cpus) for c in discovered] == [(0, [0, 2]), (1, [1, 3])]
+    assert [(c.ccd_id, c.logical_cpus) for c in discovered] == [(0, (0, 2)), (1, (1, 3))]
 
 
 def test_discover_topology_finds_l3_by_cache_level(tmp_path):
@@ -118,7 +118,7 @@ def test_discover_topology_uses_die_id_on_multidie_and_l3_on_single_die(tmp_path
         write_sysfs(multi, cpu, "cache/index3/level", 3)
         write_sysfs(multi, cpu, "cache/index3/id", l3)
     assert [(c.ccd_id, c.logical_cpus) for c in discover_topology(sysfs_root=str(multi))] == [
-        (0, [0]), (0, [1]), (1, [2]), (1, [3]),
+        (0, (0,)), (0, (1,)), (1, (2,)), (1, (3,)),
     ]
 
     # Single-die desktop Ryzen reports die_id=0 everywhere; L3 id still distinguishes CCD 0 and CCD 1

@@ -3,7 +3,7 @@ Linux scheduling helpers for the controller thread and spawned stress processes.
 Scheduling policy and CPU affinity are per-thread attributes on Linux and are inherited by child processes.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 import contextlib
 import os
 
@@ -32,7 +32,7 @@ def thread_rt_priority(priority: int) -> Iterator[bool]:
 
 
 @contextlib.contextmanager
-def inherited_scheduling(cpus: list[int], rt_priority: int = WORKER_RT_PRIORITY) -> Iterator[None]:
+def inherited_scheduling(cpus: Sequence[int], rt_priority: int = WORKER_RT_PRIORITY) -> Iterator[None]:
     """
     Temporarily applies CPU affinity and SCHED_RR to the calling thread so that a process spawned inside
     the block inherits both at fork time, before it can start any threads of its own.

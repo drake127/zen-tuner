@@ -7,6 +7,7 @@ It is invoked as an external process.
 """
 
 import argparse
+from collections.abc import Sequence
 from dataclasses import dataclass
 import os
 import re
@@ -142,7 +143,7 @@ class YCruncherRunner(StressRunner):
         return params, f"y-cruncher [{','.join(algorithms)}]"
 
     @staticmethod
-    def write_config(work_dir: str, cpus: list[int], params: YCruncherParams) -> str:
+    def write_config(work_dir: str, cpus: Sequence[int], params: YCruncherParams) -> str:
         """Generates stressTest.cfg; SecondsTotal 0 runs until the supervisor stops it after the last iteration."""
         if params.memory_mb:
             mem_bytes = params.memory_mb * 1024 * 1024

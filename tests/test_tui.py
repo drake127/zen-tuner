@@ -7,7 +7,7 @@ import curses
 import pytest
 
 from conftest import make_metrics, make_result, make_sample, make_snapshot
-from lib.models import CoreSmuMetrics, FailedRun, PhysicalCore, RunStatus
+from lib.models import CoreSmuMetrics, CoreStats, FailedRun, PhysicalCore, RunStatus
 from lib.presenter import SessionInfo
 from lib.tui import CursesPresenter
 from lib.ui import Logger, Tone
@@ -52,9 +52,9 @@ def slot(core_idx, slot_idx, ccd_idx=0, enabled=True, **overrides) -> CoreSmuMet
 @pytest.fixture
 def cores() -> list[PhysicalCore]:
     return [
-        PhysicalCore(0, 0, 0, [0, 12], pref_rank=1),
-        PhysicalCore(1, 1, 0, [1, 13], pref_rank=2),
-        PhysicalCore(2, 8, 1, [2, 14]),
+        PhysicalCore(0, 0, 0, (0, 12), pref_rank=1),
+        PhysicalCore(1, 1, 0, (1, 13), pref_rank=2),
+        PhysicalCore(2, 8, 1, (2, 14)),
     ]
 
 
@@ -70,7 +70,7 @@ def presenter(cores):
 
 def test_render_with_smu(presenter, cores):
     presenter.last_smu_snapshot = make_snapshot([slot(0, 0), slot(None, 1, enabled=False), slot(1, 2), slot(2, 8, ccd_idx=1)])
-    presenter.stats[1].passes = 3
+    presenter.stats[1] = CoreStats(passes=3)
     presenter.on_cycle_start(2, "prime95")
     presenter.on_core_start(2, cores[0], "Phase 2/3: 1T (CPU 12)")
     presenter.on_telemetry_sample(make_sample(4850.0, 4650.0))
@@ -88,7 +88,7 @@ def test_render_with_smu(presenter, cores):
 
 
 def test_render_without_smu(presenter):
-    presenter.stats[0].failed_runs.append(FailedRun(1, "prime95", make_result(RunStatus.ERROR)))
+    presenter.stats[0] = CoreStats(failed_runs=(FailedRun(1, "prime95", make_result(RunStatus.ERROR)),))
     presenter._render()
     screen = presenter._stdscr.text()
     assert "ryzen_smu telemetry not available" in screen
@@ -99,7 +99,7 @@ def test_render_without_smu(presenter):
 
 def test_status_and_star_overlays(presenter, monkeypatch):
     monkeypatch.setattr(presenter, "_attr", lambda tone, bold=False: {Tone.PASS: 100, Tone.WARN: 200}.get(tone, 0))
-    presenter.stats[0].passes = 1
+    presenter.stats[0] = CoreStats(passes=1)
     presenter._draw_cores_pane(top=0, left=0, height=20, width=50, state=presenter.ui_state())
     calls = presenter._stdscr.calls
     # Status is drawn in its own tone exactly at the Status column; the gold star keeps the star tone

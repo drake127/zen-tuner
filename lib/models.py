@@ -3,6 +3,7 @@ Domain models and data transfer objects for Zen Tuner.
 Pure data classes with zero dependencies on terminal formatting or logging.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 import statistics
@@ -26,7 +27,7 @@ class PhysicalCore:
     core_idx: int  # 0-indexed sequential core number (Core 0 to Core N-1)
     hardware_core_id: int  # hardware core_id from sysfs (e.g. 0-5, 8-13 on Zen 3)
     ccd_id: int | None  # CCD / L3 cache group index
-    logical_cpus: list[int]  # SMT thread siblings (e.g. [0, 12])
+    logical_cpus: tuple[int, ...]  # SMT thread siblings (e.g. (0, 12))
     cppc_perf: int | None = None  # ACPI CPPC highest_perf score
     pref_rank: int | None = None  # CPPC ranking within CCD (1 = gold, 2 = silver)
 
@@ -132,14 +133,14 @@ class FailedRun:
     result: RunResult
 
 
-@dataclass
+@dataclass(frozen=True)
 class CoreStats:
     """Aggregated test execution statistics for a physical core across cycle runs."""
     passes: int = 0
     verified_iterations: int = 0
     total_duration: float = 0.0
-    failed_runs: list[FailedRun] = field(default_factory=list)
-    runs_telemetry: list[TelemetrySummary] = field(default_factory=list)
+    failed_runs: tuple[FailedRun, ...] = ()
+    runs_telemetry: tuple[TelemetrySummary, ...] = ()
 
     @property
     def failures(self) -> int:
@@ -160,7 +161,7 @@ class CoreStats:
 class TestRequest:
     """Generic request specifying stress test execution parameters on target CPUs."""
     __test__ = False
-    cpus: list[int]
+    cpus: Sequence[int]
     target_iterations: int = 1
     core_idx: int | None = None
     parameters: Any = None  # runner-specific parameters object produced by StressRunner.parse_parameters
@@ -207,4 +208,4 @@ class SmuSnapshot:
     cores: dict[int, CoreSmuMetrics]
     package: PackageSmuMetrics
     pm_version: int
-    slots: list[CoreSmuMetrics] = field(default_factory=list)
+    slots: tuple[CoreSmuMetrics, ...] = ()

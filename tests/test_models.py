@@ -20,7 +20,7 @@ from lib.models import (
 
 
 def test_physical_core_frozen():
-    core = PhysicalCore(core_idx=0, hardware_core_id=0, ccd_id=0, logical_cpus=[0, 12])
+    core = PhysicalCore(core_idx=0, hardware_core_id=0, ccd_id=0, logical_cpus=(0, 12))
     with pytest.raises(FrozenInstanceError):
         core.core_idx = 1
 
@@ -72,18 +72,19 @@ def test_summary_of_no_samples():
 
 
 def test_core_stats_reports_worst_run():
-    stats = CoreStats()
-    assert stats.telemetry is None
-    assert not stats.stretching_detected
+    empty = CoreStats()
+    assert empty.telemetry is None
+    assert not empty.stretching_detected
 
-    stats.runs_telemetry.extend(make_summary(4850.0, effective) for effective in (4850.0, 4765.0, 4840.0))
+    stats = CoreStats(
+        runs_telemetry=tuple(make_summary(4850.0, effective) for effective in (4850.0, 4765.0, 4840.0))
+    )
     assert stats.telemetry.stretch_mhz == 85.0
     assert stats.stretching_detected
 
 
 def test_core_stats_failures_count_failed_runs():
-    stats = CoreStats()
-    stats.failed_runs.append(FailedRun(cycle_num=1, runner_name="prime95", result=make_result(RunStatus.ERROR)))
+    stats = CoreStats(failed_runs=(FailedRun(cycle_num=1, runner_name="prime95", result=make_result(RunStatus.ERROR)),))
     assert stats.failures == 1
 
 
