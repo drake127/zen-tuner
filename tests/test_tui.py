@@ -101,7 +101,7 @@ def test_render_without_smu(presenter):
 def test_status_and_star_overlays(presenter, monkeypatch):
     monkeypatch.setattr(presenter, "_attr", lambda tone, bold=False: {Tone.PASS: 100, Tone.WARN: 200}.get(tone, 0))
     presenter.stats[0].passes = 1
-    presenter._draw_cores_pane(top=0, left=0, height=20, width=50)
+    presenter._draw_cores_pane(top=0, left=0, height=20, width=50, state=presenter.ui_state())
     calls = presenter._stdscr.calls
     # Status is drawn in its own tone exactly at the Status column; the gold star keeps the star tone
     assert (3, 1 + 5, "PASS    ", 100) in calls

@@ -4,7 +4,7 @@ Concrete presenters only decide where messages go (plain console, curses dashboa
 itself writes messages only to the session log file and prints just the final summary.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import sys
 import threading
 import time
@@ -32,6 +32,18 @@ class SessionInfo:
     hyperthreading_mode: str = "on"
     target_iterations: int = 1
     total_cycles: int = 1  # 0 = until stopped
+
+
+@dataclass(frozen=True)
+class UiState:
+    """Atomic snapshot of session, active run, and per-core statistics for rendering."""
+    session: SessionInfo
+    cycle_num: int
+    current_core: PhysicalCore | None
+    ht_label: str
+    core_start_time: float
+    current_stretch_mhz: float | None
+    stats: dict[int, CoreStats]
 
 
 class Presenter:
@@ -74,7 +86,8 @@ class Presenter:
 
     def attach_stats(self, stats: dict[int, CoreStats]) -> None:
         """Binds the statistics owned by the orchestrator for display."""
-        self.stats = stats
+        with self._state_lock:
+            self.stats = stats
 
     @property
     def current_stretch_mhz(self) -> float | None:
@@ -84,15 +97,16 @@ class Presenter:
         summary = TelemetrySummary.from_samples(samples)
         return summary.stretch_mhz if summary else None
 
-    def active_run_state(self) -> tuple[PhysicalCore | None, str, float, float | None]:
-        """Returns a consistent snapshot of (current_core, ht_label, core_start_time, current_stretch_mhz)."""
+    def ui_state(self) -> UiState:
+        """Returns a consistent snapshot of session, active run, and per-core stats."""
         with self._state_lock:
-            core = self.current_core
-            ht_label = self.ht_label
-            start_time = self.core_start_time
             samples = list(self.current_samples)
+            state = UiState(
+                self.session, self.cycle_num, self.current_core, self.ht_label, self.core_start_time, None,
+                dict(self.stats),
+            )
         summary = TelemetrySummary.from_samples(samples)
-        return core, ht_label, start_time, (summary.stretch_mhz if summary else None)
+        return replace(state, current_stretch_mhz=summary.stretch_mhz) if summary else state
 
     def _emit(self, text: str, tone: Tone = Tone.DEFAULT) -> None:
         if self.logger:
@@ -126,7 +140,8 @@ class Presenter:
     # Orchestrator events
 
     def on_session_start(self, session: SessionInfo) -> None:
-        self.session = session
+        with self._state_lock:
+            self.session = session
 
     def on_hardware_error(self, event: MceEvent) -> None:
         self._event("MCE", f"!!! HARDWARE ERROR {describe_mce(event)}: {event.message}", Tone.FAIL)
@@ -135,8 +150,10 @@ class Presenter:
         self._emit(f"[!] {text}", Tone.WARN)
 
     def on_cycle_start(self, cycle_num: int, runner_name: str) -> None:
-        self.cycle_num = cycle_num
-        total = f" of {self.session.total_cycles}" if self.session.total_cycles > 0 else ""
+        with self._state_lock:
+            self.cycle_num = cycle_num
+            total_cycles = self.session.total_cycles
+        total = f" of {total_cycles}" if total_cycles > 0 else ""
         self._emit(f"▶ Starting Cycle {cycle_num}{total} [{runner_name}]", Tone.HEADER)
 
     def on_core_start(self, cycle_num: int, core: PhysicalCore, ht_label: str) -> None:
@@ -159,12 +176,13 @@ class Presenter:
     def on_core_result(self, core: PhysicalCore, result: RunResult) -> None:
         with self._state_lock:
             self.current_core = None
+            target_iterations = self.session.target_iterations
         prefix = f"└── [{get_iso_timestamp()}] Core {core.core_idx}"
         if result.status == RunStatus.INTERRUPTED:
             self._emit(f"{prefix} INTERRUPTED (Cancelled by user)", Tone.WARN)
         elif result.passed:
             self._emit(
-                f"{prefix} PASS ({result.completed_iterations}/{self.session.target_iterations} iterations, "
+                f"{prefix} PASS ({result.completed_iterations}/{target_iterations} iterations, "
                 f"{result.elapsed_seconds:.1f}s)",
                 Tone.PASS,
             )

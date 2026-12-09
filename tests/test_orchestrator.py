@@ -212,10 +212,15 @@ def test_unreadable_kernel_log_is_announced(two_cores):
     assert "[!] /nonexistent/kmsg is not readable; hardware errors are not monitored." in presenter.texts()
 
 
-def test_stats_are_shared_with_presenter(two_cores):
+def test_stats_snapshot_is_immutable_across_accumulations(two_cores):
     presenter = Presenter(two_cores)
     orch = ZenTunerOrchestrator([Engine(MockRunner(), None, "mock")], two_cores, presenter=presenter)
-    assert presenter.stats is orch.stats
+    orch._accumulate_stats(0, make_result(RunStatus.PASS, telemetry=make_summary(4850.0, 4850.0)), 1, "mock")
+    snap_before = presenter.ui_state()
+    orch._accumulate_stats(0, make_result(RunStatus.PASS, telemetry=make_summary(4850.0, 4765.0)), 2, "mock")
+    snap_after = presenter.ui_state()
+    assert len(snap_before.stats[0].runs_telemetry) == 1
+    assert len(snap_after.stats[0].runs_telemetry) == 2
 
 
 def test_stop_signals(two_cores):

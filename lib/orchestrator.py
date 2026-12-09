@@ -189,14 +189,14 @@ class ZenTunerOrchestrator:
     def _accumulate_stats(self, core_idx: int, result: RunResult, cycle_num: int, runner_name: str) -> None:
         if result.status == RunStatus.INTERRUPTED:
             return
-
-        st = self.stats[core_idx]
-        st.total_duration += result.elapsed_seconds
-        st.verified_iterations += result.completed_iterations
-        if result.telemetry is not None:
-            st.runs_telemetry.append(result.telemetry)
-
-        if result.passed:
-            st.passes += 1
-        else:
-            st.failed_runs.append(FailedRun(cycle_num=cycle_num, runner_name=runner_name, result=result))
+        prev = self.stats[core_idx]
+        self.stats[core_idx] = dataclasses.replace(
+            prev,
+            passes=prev.passes + int(result.passed),
+            verified_iterations=prev.verified_iterations + result.completed_iterations,
+            total_duration=prev.total_duration + result.elapsed_seconds,
+            failed_runs=prev.failed_runs if result.passed else [
+                *prev.failed_runs, FailedRun(cycle_num, runner_name, result)
+            ],
+            runs_telemetry=[*prev.runs_telemetry, result.telemetry] if result.telemetry is not None else prev.runs_telemetry,
+        )
