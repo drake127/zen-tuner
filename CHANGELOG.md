@@ -7,12 +7,11 @@ Notable changes to Zen Tuner, for users and packagers. The format is based on
 ## [1.0.1](https://github.com/drake127/zen-tuner/releases/tag/v1.0.1) - 2026-12-09
 
 ### Added
-- `--version` CLI flag reporting the version from `CHANGELOG.md`, verified in Debian package CI.
-- `CHANGELOG.md` as the single source of truth for project version, Debian changelog, and GitHub Release notes.
+- `--version` CLI flag reporting the project version from `pyproject.toml`, verified in Debian package CI.
+- `CHANGELOG.md` documenting releases and generating Debian changelogs and GitHub Release notes via `packaging/changelog.py`.
 
 ### Changed
-- Debian changelog is generated directly from `CHANGELOG.md` instead of a static template.
-- Added `Latest Release` badge to `README.md` and replaced hardcoded `0.1.0` tag example.
+- Debian changelog and GitHub Release notes are generated directly from `CHANGELOG.md` instead of a static template.
 
 ## [1.0.0](https://github.com/drake127/zen-tuner/releases/tag/v1.0.0) - 2026-12-09
 

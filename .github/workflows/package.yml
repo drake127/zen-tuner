@@ -34,7 +34,7 @@ jobs:
           if [ "${{ inputs.verify_tag }}" = "true" ]; then
             TAG_VERSION="${GITHUB_REF_NAME#v}"
             if [ "${TAG_VERSION}" != "${VERSION}" ]; then
-              echo "Tag version (${TAG_VERSION}) does not match CHANGELOG.md (${VERSION})" >&2
+              echo "Tag version (${TAG_VERSION}) does not match pyproject.toml (${VERSION})" >&2
               exit 1
             fi
           fi
@@ -46,7 +46,8 @@ jobs:
             --exclude='./.pytest_cache' --exclude='./.mypy_cache' --exclude='__pycache__' -cf - . \
             | tar -xf - -C /tmp/debbuild/zen-tuner
           cp -a packaging/debian /tmp/debbuild/zen-tuner/debian
-          python3 packaging/changelog.py --debian > /tmp/debbuild/zen-tuner/debian/changelog
+          python3 packaging/changelog.py --debian --date "$(date -uR -d "@$(git show -s --format=%ct HEAD)")" \
+            > /tmp/debbuild/zen-tuner/debian/changelog
           (cd /tmp/debbuild/zen-tuner && dpkg-buildpackage -us -uc -b)
           ls -la /tmp/debbuild/zen-tuner_*.deb
           dpkg -c /tmp/debbuild/zen-tuner_*.deb | grep -E 'usr/bin/zen-tuner|usr/lib/zen-tuner/zen_tuner\.py|contrib/prime95/mprime|contrib/y-cruncher/y-cruncher'
