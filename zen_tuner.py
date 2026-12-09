@@ -59,7 +59,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=False,
         help="Stop testing immediately on first error (default: False)",
     )
-    parser.add_argument("--log-dir", type=str, default=None, help="Directory for session log files (default: ./logs)")
+    parser.add_argument(
+        "--log-dir", type=str, default=None, help="Directory for session log files (default: logs/ next to zen_tuner.py)"
+    )
     parser.add_argument(
         "--runner",
         type=str.lower,

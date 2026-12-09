@@ -4,18 +4,18 @@
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-**Zen Tuner for Linux** is an advanced per-core stability testing and AMD Curve Optimizer (PBO) tuner designed for AMD Ryzen and other modern x86 multi-core processors. It cycles through physical cores one by one using configurable stress runners (Prime95/mprime, y-cruncher) with real-time `SCHED_RR` priority. SMU telemetry (voltage, power, clocks, Curve Optimizer offsets) is available on PM table layouts of Zen 1–3; stress testing itself works on any x86-64 CPU.
+**Zen Tuner for Linux** is an advanced per-core stability testing and AMD Curve Optimizer (PBO) tuner designed for AMD Ryzen and other modern x86 multi-core processors. It cycles through physical cores one by one using configurable stress runners (Prime95/mprime, y-cruncher) with real-time `SCHED_RR` priority. SMU telemetry (voltage, power, clocks, Curve Optimizer offsets) is available on verified Zen 1–3 PM table layouts (2-CCD Vermeer `0x380804`/`0x380805` with CO offsets, 2-CCD Matisse `0x240803`, and Zen 1/Zen+ `0x000100`/`0x000101`; unverified layouts disable SMU telemetry rather than guessing offsets); stress testing itself works on any x86-64 CPU.
 
 ---
 
 ## Key Features
 
-- **AMD Ryzen SMU PM Table Integration**: Directly interfaces with the `ryzen_smu` kernel driver (`/sys/kernel/ryzen_smu_drv/pm_table`) to read real-time per-core VDDCR voltage, power consumption (W), temperature (°C), effective clock, C-states (`C0 %`, `C6 %`), and socket PBO limits (PPT, TDC, EDC), with auto-detection of enabled physical slots on multi-CCD chips (filtering out fused-off silicon cores).
+- **AMD Ryzen SMU PM Table Integration**: Directly interfaces with the `ryzen_smu` kernel driver (`/sys/kernel/ryzen_smu_drv/pm_table`) to read real-time per-core VDDCR voltage, power consumption (W), temperature (°C), effective clock, C-states (`C0 %`, `C1 %`, `C6 %`), and socket PBO limits (PPT, TDC, EDC), with auto-detection of enabled physical slots on multi-CCD chips (filtering out fused-off silicon cores).
 - **Split-Screen Ncurses TUI Dashboard**: Real-time terminal interface displaying cycle summary and PBO gauges at the top, live scrolling test log on the left, and per-core telemetry table (including Curve Optimizer offsets on Zen 3) on the right. The table shows live SMU readings; only the result columns (Status, Pass, Drop) describe test runs. Without an interactive terminal (pipe, redirect) the log is printed as plain lines instead.
-- **Clock Stretching Detection**: Compares the SMU-reported core clock with the effective clock while the tested core is fully loaded (C0 ≥ 95 % at 2500 MHz or more). A median drop of 50 MHz or more over a run is reported as stretching; the Drop column shows the median of the run in progress for the active core and of the worst finished run for the others. Without `ryzen_smu` the clock columns show `--`, since APERF/MPERF alone cannot tell stretching apart from a lower boost clock.
+- **Clock Stretching Detection**: Compares the SMU-reported core clock with the effective clock while the tested core is fully loaded (C0 ≥ 95 % at 2500 MHz or more). A median drop of 50 MHz or more over a run is reported as stretching; the Drop column shows the median of the run in progress for the active core and of the worst finished run for the others. Without `ryzen_smu` (or on an unverified PM table layout), the live TUI hides telemetry and clock columns (showing only `Core`, `Status`, `Pass`, `Fail`), while the final summary table shows `--` in the clock columns, since APERF/MPERF alone cannot tell stretching apart from a lower boost clock.
 - **Pluggable Stress Runner Architecture**: Runners only describe how to configure an engine and parse its output (`StressRunner` + `OutputParser`); process supervision, stop signals, telemetry and exit classification are shared.
 - **Hardware Error Logging**: Watches the kernel ring buffer (`/dev/kmsg`) for Machine Check / `[Hardware Error]` records during the whole session and reports them prominently in the log and the final summary. Each record is attributed by its kernel timestamp to the core under test at that time (records logged between runs go to the run that started last), and by the CPU it names to the physical core owning that CPU. Hardware errors do not fail a core yet; without root access the kernel log cannot be read and a notice says so.
-- **Real-Time Priority (`SCHED_RR`)**: Controller thread runs at `SCHED_RR` priority 50 unpinned; the stress process inherits priority 40 and the target core affinity at spawn time, before it starts any threads.
+- **Real-Time Priority (`SCHED_RR`)**: Controller thread runs at `SCHED_RR` priority 50 unpinned; the stress process inherits priority 40 and the target core affinity at spawn time, before it starts any threads. Without root / `CAP_SYS_NICE`, a notice is logged and testing continues under normal scheduling.
 
 ---
 
@@ -27,9 +27,9 @@ zen-tuner/
 ├── lib/                          # Internal core logic and infrastructure
 │   ├── __init__.py
 │   ├── cpu.py                    # Instruction set detection from /proc/cpuinfo
-│   ├── events.py                 # Runner → presenter event contract (TestEventListener)
+│   ├── events.py                 # Runner → presenter contract (TestEventListener, RunContext, RunnerProtocol, Engine)
 │   ├── models.py                 # Pure dataclasses (PhysicalCore, CoreStats, RunResult, SmuSnapshot, etc.)
-│   ├── smu.py                    # AMD Ryzen SMU PM Table parser & sysfs reader (Zen 1-3)
+│   ├── smu.py                    # AMD Ryzen SMU PM Table parser & sysfs reader (verified Zen 1-3 layouts)
 │   ├── sched.py                  # SCHED_RR / CPU affinity helpers
 │   ├── topology.py               # CPU topology discovery from sysfs & core selection parser
 │   ├── monitors.py               # SMU core telemetry sampling & session-wide /dev/kmsg hardware error monitor
@@ -127,12 +127,12 @@ Each core run ends with one of these results:
 A failed core is skipped in later cycles. The summary at the end of the session consists of:
 
 - the result table, where passed cores with a median clock drop of 50 MHz or more are marked `STRETCH`;
-- **Failures**: every failed run with its cycle, engine, result and message, the kept engine work directory (configuration, `results.txt`) and the complete engine output of that run, so failures are diagnosable even when their message is not recognized;
+- **Failures**: every failed run with its cycle, engine, result and message, the kept engine work directory (configuration, `results.txt`), and up to the last 5,000 lines of engine output in the session log (the last 50 lines are printed in the terminal summary), so failures are diagnosable even when their message is not recognized;
 - **Hardware errors** reported by the kernel during the session with their attribution.
 
-The session log is written to `logs/zen_tuner_<timestamp>.log` and contains the complete session including the summary.
+By default, the session log is written to `logs/zen_tuner_<timestamp>.log` next to `zen_tuner.py` and contains the complete session including the summary.
 
-Exit codes: `0` no core failed, `1` at least one core failed, `2` invalid command-line arguments, `130` aborted by a second `Ctrl+C`.
+Exit codes: `0` no core failed, `1` at least one core failed or a startup error occurred (topology discovery, unavailable engine binary, log file error), `2` invalid command-line arguments, `130` aborted by a second `Ctrl+C` (`SIGINT`) or `SIGTERM`.
 
 ---
 
@@ -147,7 +147,7 @@ Exit codes: `0` no core failed, `1` at least one core failed, `2` invalid comman
 | `--cycles` | `int` | `0` | Number of full cycles across selected cores (`0` for infinite continuous testing). |
 | `--hyperthreading` | `off`, `on`, `cycle` | `on` | SMT execution mode: `off` (1 thread), `on` (both threads), `cycle` (alternates T0 -> T1 -> Both across cycles). |
 | `--stop-on-error` | `flag` | `False` | Abort the entire test session immediately upon the first failed core (computation error, crash, unverified run). |
-| `--log-dir` | `str` | `./logs` | Directory where session log files are saved. |
+| `--log-dir` | `str` | `logs/` next to `zen_tuner.py` | Directory where session log files are saved. |
 | `--runner` | `prime95`, `y-cruncher`, `cycle` | `prime95` | Stress test engine: `prime95`, `y-cruncher`, or `cycle` (alternates engines each cycle). |
 
 ### Prime95 (`--runner prime95`) Options
@@ -155,8 +155,8 @@ Exit codes: `0` no core failed, `1` at least one core failed, `2` invalid comman
 | Parameter | Type / Choices | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--prime-fft` | `str` | `smallest` | Prime95 FFT preset (`smallest`, `small`, `large`, `blend`) or custom range (e.g. `36-248`, `4-21`). |
-| `--prime-min-fft` | `int` | `4` | Custom minimum FFT size in K; replaces `--prime-fft`. |
-| `--prime-max-fft` | `int` | `32768` | Custom maximum FFT size in K; replaces `--prime-fft`. With only `--prime-min-fft`, all larger FFTs are tested. |
+| `--prime-min-fft` | `int` | `4` | Custom minimum FFT size in K; mutually exclusive with `--prime-fft` (combining both raises an argument error). |
+| `--prime-max-fft` | `int` | `32768` | Custom maximum FFT size in K; mutually exclusive with `--prime-fft` (combining both raises an argument error). With only `--prime-min-fft`, all larger FFTs are tested. |
 | `--prime-memory` | `int` | preset | Memory allocation in MB for Prime95 (`0` = in-place FFTs, keeping data in CPU cache). |
 | `--prime-test-time` | `str` | `1m` | Duration per Prime95 FFT step in whole minutes (e.g. `1m`, `2m`, `180`). |
 | `--prime-mode` | `sse`, `avx`, `avx2`, `avx512` | auto | Prime95 instruction set mode. Defaults to highest supported by the processor; unsupported modes are rejected. |
