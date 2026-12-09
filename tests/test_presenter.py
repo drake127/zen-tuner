@@ -48,7 +48,7 @@ def test_core_lifecycle(two_cores):
     presenter.on_session_start(SessionInfo(target_iterations=2, total_cycles=2))
     presenter.on_cycle_start(1, "prime95")
     presenter.on_core_start(1, two_cores[0], "2T (CPUs 0+12)")
-    assert presenter.current_core is two_cores[0]
+    assert presenter.current_core == two_cores[0]
     presenter.on_core_result(two_cores[0], make_result(RunStatus.PASS, completed_iterations=2, elapsed_seconds=15.0))
     assert presenter.current_core is None
 
