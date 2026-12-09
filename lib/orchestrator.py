@@ -108,9 +108,11 @@ class ZenTunerOrchestrator:
         context = RunContext(listener=self.presenter, cancel=self.cancel, smu_monitor=self.smu_monitor)
         try:
             with KernelErrorMonitor(self._on_kernel_event, self.kmsg_path) as kernel_mon, \
-                    thread_rt_priority(CONTROLLER_RT_PRIORITY):
+                    thread_rt_priority(CONTROLLER_RT_PRIORITY) as rt_active:
                 if not kernel_mon.available:
                     self.presenter.on_notice(f"{kernel_mon.kmsg_path} is not readable; hardware errors are not monitored.")
+                if not rt_active:
+                    self.presenter.on_notice("Unable to set SCHED_RR real-time priority (run as root for RT scheduling).")
                 self._run_cycles(selected_cores, target_iterations, hyperthreading_mode, cycles, continue_on_error,
                                  context)
             if self.cancel.is_set():

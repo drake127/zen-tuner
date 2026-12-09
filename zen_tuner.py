@@ -96,12 +96,14 @@ def main() -> int:
         engines = []
         for name in runner_names:
             runner = get_runner(name)
-            if not runner.is_available():
-                raise ValueError(f"Stress engine '{name}' binary is not available")
             parameters, profile = runner.parse_parameters(args)
             engines.append(Engine(runner, parameters, profile))
     except ValueError as e:
         parser.error(str(e))
+
+    for engine in engines:
+        if not engine.runner.is_available():
+            parser.exit(1, f"[ERROR] Stress engine '{engine.runner.name}' binary is not available\n")
 
     ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     log_dir = args.log_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
