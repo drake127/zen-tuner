@@ -37,7 +37,7 @@ BDEPEND="
 	)
 "
 
-DOCS=( README.md )
+DOCS=( CHANGELOG.md README.md )
 
 QA_PREBUILT="
 	usr/lib/zen-tuner/contrib/*

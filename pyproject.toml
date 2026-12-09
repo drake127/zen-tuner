@@ -1,6 +1,6 @@
 [project]
 name = "zen-tuner"
-version = "1.0.0"
+dynamic = ["version"]
 description = "Per-core CPU stability tester and AMD Curve Optimizer tuner for Linux"
 readme = "README.md"
 license = "Artistic-2.0"
