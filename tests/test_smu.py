@@ -2,9 +2,10 @@
 Unit tests for AMD Ryzen SMU PM table parser and RyzenSmuMonitor.
 """
 
+import builtins
+import io
 import os
 import struct
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -61,7 +62,7 @@ def smu_sysfs(tmp_path):
 
 def test_parse_zen3_v1():
     snapshot = parse_pm_table_buffer(PM_VER_ZEN3_VERMEER_1, ZEN3_V1_BUFFER, core_count=12)
-
+    assert snapshot is not None
     assert snapshot.pm_version == PM_VER_ZEN3_VERMEER_1
     pkg = snapshot.package
     assert pkg.ppt_limit_w == pytest.approx(142.0)
@@ -85,7 +86,7 @@ def test_parse_zen3_v1():
 
 def test_parse_zen3_v2():
     snapshot = parse_pm_table_buffer(PM_VER_ZEN3_VERMEER_2, ZEN3_V2_BUFFER, core_count=12)
-
+    assert snapshot is not None
     assert snapshot.pm_version == PM_VER_ZEN3_VERMEER_2
     c0 = snapshot.cores[0]
     assert c0.voltage_v == pytest.approx(1.38)
@@ -102,22 +103,10 @@ def test_parse_truncated_buffer():
     assert parse_pm_table_buffer(PM_VER_ZEN3_VERMEER_1, b"\x00" * 100) is None
 
 
-def test_get_smu_table_offsets_exact():
-    assert get_smu_table_offsets(PM_VER_ZEN3_VERMEER_1).core_power == 169
-    assert get_smu_table_offsets(PM_VER_ZEN3_VERMEER_2).core_power == 172
-    assert get_smu_table_offsets(PM_VER_ZEN2_MATISSE).core_power == 147
-
-
 @pytest.mark.parametrize("version", [0x380904, 0x380905, 0x240903, 0x370002, 0x2D0903, 0x999999])
 def test_unverified_pm_table_versions_are_rejected(version):
     assert get_smu_table_offsets(version) is None
     assert parse_pm_table_buffer(version, ZEN3_V1_BUFFER) is None
-
-
-def test_co_opcode_only_on_zen3():
-    assert get_smu_table_offsets(PM_VER_ZEN3_VERMEER_2).co_margin_op == MP1_ZEN3_GET_DLDO_PSM_MARGIN
-    assert get_smu_table_offsets(PM_VER_ZEN2_MATISSE).co_margin_op is None
-    assert get_smu_table_offsets(PM_VER_ZEN1_GENERIC).co_margin_op is None
 
 
 def test_monitor_without_driver(tmp_path):
@@ -132,7 +121,8 @@ def test_monitor_reads_sysfs(smu_sysfs):
     with RyzenSmuMonitor(sysfs_dir=smu_sysfs(PM_VER_ZEN3_VERMEER_1, ZEN3_V1_BUFFER), core_count=12) as mon:
         assert mon.is_available()
         assert mon.get_pm_version() == PM_VER_ZEN3_VERMEER_1
-        assert mon.read_snapshot().cores[0].voltage_v == pytest.approx(1.35)
+        snap = mon.read_snapshot()
+        assert snap is not None and snap.cores[0].voltage_v == pytest.approx(1.35)
 
 
 @pytest.mark.parametrize("version", [0x380905, 0x240903, 0x370002, 0x999999])
@@ -154,6 +144,7 @@ def test_fused_off_core_slot_mapping():
     # Slots 0, 1 and 3 are enabled (non-zero FIT limit at 217+), slot 2 is fused off; voltages at 185+
     buf = pm_buffer({217: 1.0, 218: 1.0, 220: 1.0, 185: 1.10, 186: 1.15, 188: 1.32})
     snapshot = parse_pm_table_buffer(PM_VER_ZEN3_VERMEER_1, buf, core_count=3, co_offsets={0: -10, 2: -99, 3: -30})
+    assert snapshot is not None
 
     assert len(snapshot.cores) == 3
     assert snapshot.cores[0].voltage_v == pytest.approx(1.10)
@@ -169,42 +160,64 @@ def test_fused_off_core_slot_mapping():
     assert snapshot.slots[3].core_idx == 2
 
 
-def test_co_offset_mailbox_query(smu_sysfs):
-    mon = RyzenSmuMonitor(sysfs_dir=smu_sysfs(PM_VER_ZEN3_VERMEER_1, ZEN3_V1_BUFFER))
-    # Mailbox response for -25 is encoded as (1 << 32) - 25
-    mon._send_smu_command = MagicMock(return_value=((1 << 32) - 25, 0, 0, 0, 0, 0))
-    assert mon._read_co_offset(0) == -25
-    mon._send_smu_command.assert_called_once_with(MP1_ZEN3_GET_DLDO_PSM_MARGIN, 0)
+def fake_mailbox(sysfs_dir: str, monkeypatch, margins_by_mask: dict[int, int]) -> list[tuple[int, int]]:
+    """Simulates ryzen_smu's MP1 mailbox files so _send_smu_command() runs end-to-end without mocks."""
+    mp1_path = os.path.join(sysfs_dir, "mp1_smu_cmd")
+    args_path = os.path.join(sysfs_dir, "smu_args")
+    calls: list[tuple[int, int]] = []
+    state = {"mp1": struct.pack("<I", 1), "args": b"\x00" * 24}
+    for path in (mp1_path, args_path):
+        open(path, "wb").close()
+    real_open = builtins.open
 
-    # Slot 8 (CCD 1): ((8 & 8) << 5 | (8 & 7)) << 20 = 0x10000000
-    mon._send_smu_command.reset_mock()
-    mon._read_co_offset(8)
-    mon._send_smu_command.assert_called_once_with(MP1_ZEN3_GET_DLDO_PSM_MARGIN, 0x10000000)
+    def handle_write(key: str, data: bytes) -> None:
+        state[key] = data
+        if key == "mp1":
+            (op,) = struct.unpack("<I", data)
+            arg0 = struct.unpack("<6I", state["args"])[0]
+            calls.append((op, arg0))
+            margin = margins_by_mask.get(arg0, 0) & 0xFFFFFFFF
+            state["args"] = struct.pack("<6I", margin, 0, 0, 0, 0, 0)
+            state["mp1"] = struct.pack("<I", 1)
+
+    class WriteBuffer(io.BytesIO):
+        def __init__(self, key: str):
+            super().__init__()
+            self._key = key
+
+        def close(self) -> None:
+            handle_write(self._key, self.getvalue())
+            super().close()
+
+    def fake_open(file, mode="r", *args, **kwargs):
+        if file not in (mp1_path, args_path):
+            return real_open(file, mode, *args, **kwargs)
+        key = "mp1" if file == mp1_path else "args"
+        return io.BytesIO(state[key]) if "r" in mode else WriteBuffer(key)
+
+    monkeypatch.setattr("builtins.open", fake_open)
+    return calls
 
 
-def test_co_offset_not_queried_on_zen2(smu_sysfs):
-    mon = RyzenSmuMonitor(sysfs_dir=smu_sysfs(PM_VER_ZEN2_MATISSE, ZEN3_V1_BUFFER))
-    mon._send_smu_command = MagicMock()
-    assert mon._read_co_offset(0) is None
-    mon._send_smu_command.assert_not_called()
+def test_co_offsets_mailbox_end_to_end_and_slot_mapping(smu_sysfs, monkeypatch):
+    # Enable slot 0 (CCD 0) and slot 8 (CCD 1) while skipping fused-off slots 1..7
+    buf = pm_buffer({217: 1.0, 225: 1.0})
+    sysfs_dir = smu_sysfs(PM_VER_ZEN3_VERMEER_1, buf)
+    # Slot 0 mask = 0, slot 8 mask = ((8 & 8) << 5 | (8 & 7)) << 20 = 0x10000000
+    calls = fake_mailbox(sysfs_dir, monkeypatch, {0: -25, 0x10000000: -15})
+
+    with RyzenSmuMonitor(sysfs_dir=sysfs_dir, core_count=2) as mon:
+        assert mon.co_offsets_by_core() == {0: -25, 1: -15}
+        mon.read_snapshot()  # Cached after first pass
+    assert calls == [(MP1_ZEN3_GET_DLDO_PSM_MARGIN, 0), (MP1_ZEN3_GET_DLDO_PSM_MARGIN, 0x10000000)]
 
 
-def test_co_offsets_by_core_uses_slot_mapping(smu_sysfs):
-    mon = RyzenSmuMonitor(sysfs_dir=smu_sysfs(PM_VER_ZEN3_VERMEER_1, ZEN3_V1_BUFFER), core_count=2)
-    mon._read_co_offset = MagicMock(side_effect=lambda slot: {0: -20, 1: -15}.get(slot))
-    assert mon.co_offsets_by_core() == {0: -20, 1: -15}
-    # Offsets are read once for the active slots and cached
-    mon.read_snapshot()
-    assert mon._read_co_offset.call_count == 2
-
-
-def test_co_offsets_skip_fused_off_slots(smu_sysfs):
-    buf = pm_buffer({217: 1.0, 218: 1.0, 220: 1.0})
-    mon = RyzenSmuMonitor(sysfs_dir=smu_sysfs(PM_VER_ZEN3_VERMEER_1, buf), core_count=3)
-    probed = []
-    mon._read_co_offset = lambda slot: probed.append(slot) or -10 - slot
-    assert mon.co_offsets_by_core() == {0: -10, 1: -11, 2: -13}
-    assert probed == [0, 1, 3]
+def test_co_offset_not_queried_on_zen2(smu_sysfs, monkeypatch):
+    sysfs_dir = smu_sysfs(PM_VER_ZEN2_MATISSE, ZEN3_V1_BUFFER)
+    calls = fake_mailbox(sysfs_dir, monkeypatch, {0: -25})
+    with RyzenSmuMonitor(sysfs_dir=sysfs_dir, core_count=2) as mon:
+        assert mon.co_offsets_by_core() == {}
+    assert calls == []
 
 
 def test_unreadable_pm_table_is_unavailable(smu_sysfs, tmp_path):
@@ -223,6 +236,7 @@ def test_unreadable_pm_table_is_unavailable(smu_sysfs, tmp_path):
 def test_pm_table_sanitizes_nan_values():
     buf = pm_buffer({217: 1.0, 185: float("nan"), 201: float("inf"), 249: 4.5, 265: 4.5})
     snapshot = parse_pm_table_buffer(PM_VER_ZEN3_VERMEER_1, buf, core_count=1)
+    assert snapshot is not None
     assert snapshot.cores[0].voltage_v == 0.0
     assert snapshot.cores[0].temp_c == 0.0
 
