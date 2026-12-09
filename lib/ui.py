@@ -19,12 +19,13 @@ CYAN = "\033[36m"
 WHITE = "\033[37m"
 RESET = "\033[0m"
 
-ANSI_ESCAPE_RE = re.compile(r"\x1B\[[0-?]*[ -/]*[@-~]")
+ANSI_ESCAPE_RE = re.compile(r"\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\))")
+CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
 
 def strip_ansi(text: str) -> str:
-    """Removes all ANSI terminal control escape sequences from text."""
-    return ANSI_ESCAPE_RE.sub("", text)
+    """Removes ANSI CSI/OSC escape sequences and non-printable control characters, expanding tabs."""
+    return CONTROL_CHARS_RE.sub("", ANSI_ESCAPE_RE.sub("", text).replace("\t", "    "))
 
 
 def get_iso_timestamp() -> str:

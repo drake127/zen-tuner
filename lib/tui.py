@@ -71,7 +71,6 @@ class CursesPresenter(Presenter):
         self._running = False
         self._dirty = True
         self._log_visible = 1
-        self._ui_error: str | None = None
 
     # Lifecycle
 
@@ -104,9 +103,6 @@ class CursesPresenter(Presenter):
             self._ui_thread.join()
             self._ui_thread = None
         self._restore_terminal()
-        if self._ui_error:
-            print(f"[ERROR] Dashboard stopped after an internal error:\n{self._ui_error}", file=sys.stderr)
-            self._ui_error = None
 
     def _restore_terminal(self) -> None:
         if self._stdscr is None:
@@ -158,19 +154,25 @@ class CursesPresenter(Presenter):
         try:
             self._ui_iterations()
         except Exception:
-            # Keep the stress run going without a dashboard; the error is reported once the terminal is restored.
-            self._ui_error = traceback.format_exc()
+            # Restore the terminal immediately so the run can continue visibly without a frozen dashboard.
             self._running = False
+            with contextlib.suppress(Exception):
+                self._restore_terminal()
+            print(f"[ERROR] Dashboard stopped after an internal error:\n{traceback.format_exc()}", file=sys.stderr)
 
     def _ui_iterations(self) -> None:
         next_smu_read = 0.0
         while self._running:
+            ready = False
             try:
-                select.select([sys.stdin], [], [], TICK_S)
+                ready = bool(select.select([sys.stdin], [], [], TICK_S)[0])
             except (OSError, ValueError):
                 time.sleep(TICK_S)
 
-            clear = self._handle_input()
+            clear, got_key = self._handle_input()
+            if ready and not got_key:
+                # Stdin at EOF stays select-ready without yielding keys; throttle to avoid busy-spinning.
+                time.sleep(TICK_S)
             now = time.monotonic()
             if now >= next_smu_read:
                 next_smu_read = now + self.refresh_interval
@@ -181,12 +183,13 @@ class CursesPresenter(Presenter):
                 self._dirty = False
                 self._render(clear)
 
-    def _handle_input(self) -> bool:
-        """Processes all pending keys. Returns True when the screen must be fully cleared (resize)."""
+    def _handle_input(self) -> tuple[bool, bool]:
+        """Processes all pending keys. Returns (clear, got_key); clear means the screen must be fully cleared."""
         scr = self._stdscr
         if scr is None:
-            return False
+            return False, False
         clear = False
+        got_key = False
         while True:
             try:
                 key = scr.getch()
@@ -194,6 +197,7 @@ class CursesPresenter(Presenter):
                 break
             if key == -1:
                 break
+            got_key = True
             if key == curses.KEY_RESIZE:
                 curses.update_lines_cols()
                 clear = True
@@ -221,7 +225,7 @@ class CursesPresenter(Presenter):
             else:
                 continue
             self._dirty = True
-        return clear
+        return clear, got_key
 
     # Rendering
 

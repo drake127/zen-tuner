@@ -128,3 +128,9 @@ def test_log_buffer_strips_ansi_and_is_bounded():
     assert texts_of(log, 5) == ["b", "c"]
     log.append("\033[1mbold\033[0m", Tone.PASS)
     assert log.view(1)[0] == [("bold", Tone.PASS)]
+
+
+def test_log_buffer_sanitizes_osc_and_control_characters():
+    log = LogBuffer(maxlen=10)
+    log.append("\033]0;title\007hello\x00\tworld\x07")
+    assert texts_of(log, 5) == ["hello    world"]

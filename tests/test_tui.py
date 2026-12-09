@@ -129,16 +129,19 @@ def test_scroll_keys(presenter):
         presenter.log.append(f"line {i}")
     presenter._log_visible = 10
     presenter._stdscr = FakeScreen(keys=[curses.KEY_UP, curses.KEY_PPAGE])
-    assert presenter._handle_input() is False
+    assert presenter._handle_input() == (False, True)
     assert presenter.log.view(10)[1] == 13
 
     presenter._stdscr = FakeScreen(keys=[curses.KEY_END])
-    presenter._handle_input()
+    assert presenter._handle_input() == (False, True)
     assert presenter.log.view(10)[1] == 0
 
     presenter._stdscr = FakeScreen(keys=[curses.KEY_HOME])
-    presenter._handle_input()
+    assert presenter._handle_input() == (False, True)
     assert presenter.log.view(10)[1] == 40
+
+    presenter._stdscr = FakeScreen(keys=[])
+    assert presenter._handle_input() == (False, False)
 
 
 def test_log_pane_scroll_hint(presenter):
@@ -154,7 +157,32 @@ def test_log_pane_scroll_hint(presenter):
 def test_resize_key_requests_clear(presenter, monkeypatch):
     monkeypatch.setattr(curses, "update_lines_cols", lambda: None)
     presenter._stdscr = FakeScreen(keys=[curses.KEY_RESIZE])
-    assert presenter._handle_input() is True
+    assert presenter._handle_input() == (True, True)
+
+
+def test_stdin_eof_sleeps_instead_of_spinning(presenter, monkeypatch):
+    sleeps = []
+    monkeypatch.setattr("lib.tui.select.select", lambda r, w, x, t: (r, [], []))
+
+    def fake_sleep(dt):
+        sleeps.append(dt)
+        presenter._running = False
+
+    monkeypatch.setattr("lib.tui.time.sleep", fake_sleep)
+    presenter._running = True
+    presenter._ui_iterations()
+    assert len(sleeps) == 1
+
+
+def test_ui_loop_restores_terminal_on_crash(presenter, monkeypatch, capsys):
+    restored = []
+    monkeypatch.setattr(presenter, "_restore_terminal", lambda: restored.append(True))
+    monkeypatch.setattr(presenter, "_ui_iterations", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+    presenter._running = True
+    presenter._ui_loop()
+    assert not presenter._running
+    assert restored == [True]
+    assert "RuntimeError: boom" in capsys.readouterr().err
 
 
 def test_close_without_start_is_noop(cores):
