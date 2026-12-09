@@ -30,7 +30,9 @@ jobs:
       - name: Read version
         run: |
           VERSION="$(python3 -c 'import pathlib, tomllib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["version"])')"
+          RELEASE_DATE="$(date -uR -d "@$(git show -s --format=%ct HEAD)")"
           echo "VERSION=${VERSION}" >> "${GITHUB_ENV}"
+          echo "RELEASE_DATE=${RELEASE_DATE}" >> "${GITHUB_ENV}"
           if [ "${{ inputs.verify_tag }}" = "true" ]; then
             TAG_VERSION="${GITHUB_REF_NAME#v}"
             if [ "${TAG_VERSION}" != "${VERSION}" ]; then
@@ -47,7 +49,8 @@ jobs:
             | tar -xf - -C /tmp/debbuild/zen-tuner
           cp -a packaging/debian /tmp/debbuild/zen-tuner/debian
           rm -f /tmp/debbuild/zen-tuner/debian/changelog.in
-          sed "s/@PROJECT_VERSION@/${VERSION}/g" packaging/debian/changelog.in > /tmp/debbuild/zen-tuner/debian/changelog
+          sed -e "s/@PROJECT_VERSION@/${VERSION}/g" -e "s/@RELEASE_DATE@/${RELEASE_DATE}/g" \
+            packaging/debian/changelog.in > /tmp/debbuild/zen-tuner/debian/changelog
           (cd /tmp/debbuild/zen-tuner && dpkg-buildpackage -us -uc -b)
           ls -la /tmp/debbuild/zen-tuner_*.deb
           dpkg -c /tmp/debbuild/zen-tuner_*.deb | grep -E 'usr/bin/zen-tuner|usr/lib/zen-tuner/zen_tuner\.py|contrib/prime95/mprime|contrib/y-cruncher/y-cruncher'
