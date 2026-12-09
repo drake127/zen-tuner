@@ -17,7 +17,7 @@ import traceback
 
 from lib.logbuffer import LogBuffer
 from lib.models import PhysicalCore, SmuSnapshot
-from lib.presenter import Presenter
+from lib.presenter import Presenter, UiState
 from lib.smu import RyzenSmuMonitor
 from lib.ui import Logger
 from lib.views import (
@@ -265,7 +265,8 @@ class CursesPresenter(Presenter):
             scr.refresh()
             return
 
-        top = self._draw_header(max_x)
+        state = self.ui_state()
+        top = self._draw_header(max_x, state)
         self._draw_footer(max_y, max_x)
         mid_height = max_y - top - 2
 
@@ -279,33 +280,33 @@ class CursesPresenter(Presenter):
         split_x = max(25, max_x - cores_width)
 
         self._draw_log_pane(top, 0, mid_height, split_x)
-        self._draw_cores_pane(top, split_x, mid_height, max_x - split_x)
+        self._draw_cores_pane(top, split_x, mid_height, max_x - split_x, state)
         scr.refresh()
 
     def _centered(self, y: int, max_x: int, text: str, attr: int) -> None:
         self._put(y, max(0, (max_x - len(text)) // 2), text, attr)
 
-    def _draw_header(self, max_x: int) -> int:
+    def _draw_header(self, max_x: int, state: UiState) -> int:
         """Draws title, progress and SMU package bars. Returns the first row below the header."""
-        session = self.session
+        session = state.session
         title = f"Zen Tuner  [{session.profile}]" if session.profile else "Zen Tuner"
         if len(title) >= max_x - 4:
             title = "Zen Tuner"
         self._centered(0, max_x, title, curses.A_BOLD | curses.A_REVERSE)
 
         total = session.total_cycles or "∞"
-        cycle_info = f"Cycle {self.cycle_num}/{total}"
+        cycle_info = f"Cycle {state.cycle_num}/{total}"
         if session.hyperthreading_mode == "cycle":
-            phase = (self.cycle_num - 1) % 3 + 1
+            phase = (state.cycle_num - 1) % 3 + 1
             desc = {1: "T0 (1T)", 2: "T1 (1T)", 3: "Both (2T)"}[phase]
             cycle_info += f" [Phase {phase}/3: {desc}]" if max_x >= 100 else f" [P{phase}/3: {desc}]"
 
-        core, ht_label, core_start_time, _ = self.active_run_state()
-        elapsed = time.monotonic() - core_start_time if core else 0.0
-        passes = sum(s.passes for s in self.stats.values())
-        fails = sum(s.failures for s in self.stats.values())
+        core = state.current_core
+        elapsed = time.monotonic() - state.core_start_time if core else 0.0
+        passes = sum(s.passes for s in state.stats.values())
+        fails = sum(s.failures for s in state.stats.values())
         progress = (
-            f"{cycle_info}  │  Testing: Core {core.core_idx if core else '-'} ({ht_label if core else 'Idle'})  │  "
+            f"{cycle_info}  │  Testing: Core {core.core_idx if core else '-'} ({state.ht_label if core else 'Idle'})  │  "
             f"Time: {elapsed:.0f}s (Iter target: {session.target_iterations})  │  Passes: {passes} | Fails: {fails}"
         )
         self._centered(1, max_x, progress, curses.A_BOLD)
@@ -361,13 +362,12 @@ class CursesPresenter(Presenter):
             self._put(top + r, left, "│", curses.A_DIM)
             self._put(top + r, left + width - 1, "│", curses.A_DIM)
 
-    def _draw_cores_pane(self, top: int, left: int, height: int, width: int) -> None:
+    def _draw_cores_pane(self, top: int, left: int, height: int, width: int, state: UiState) -> None:
         snap = self.last_smu_snapshot
         title = "─ Core Telemetry " if snap else "─ Physical Cores "
         self._put(top, left, title + "─" * max(0, width - len(title) - 1), curses.A_DIM)
 
-        core, _, _, run_stretch = self.active_run_state()
-        active_idx = core.core_idx if core else None
+        active_idx = state.current_core.core_idx if state.current_core else None
         if snap is not None and snap.slots:
             columns = LIVE_COLUMNS_WIDE if len(header_line(LIVE_COLUMNS_WIDE)) <= width - 2 else LIVE_COLUMNS_NARROW
             entries = [
@@ -376,9 +376,9 @@ class CursesPresenter(Presenter):
                     live_core_row(
                         sm,
                         self.core_by_idx.get(sm.core_idx) if sm.core_idx is not None else None,
-                        self.stats.get(sm.core_idx) if sm.core_idx is not None else None,
+                        state.stats.get(sm.core_idx) if sm.core_idx is not None else None,
                         sm.core_idx is not None and sm.core_idx == active_idx,
-                        run_stretch,
+                        state.current_stretch_mhz,
                     ),
                 )
                 for sm in snap.slots
@@ -386,7 +386,7 @@ class CursesPresenter(Presenter):
         else:
             columns = BASIC_COLUMNS
             entries = [
-                (ccd_index(c), basic_core_row(c, self.stats[c.core_idx], c.core_idx == active_idx))
+                (ccd_index(c), basic_core_row(c, state.stats[c.core_idx], c.core_idx == active_idx))
                 for c in self.all_cores
             ]
 
