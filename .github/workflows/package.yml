@@ -55,6 +55,7 @@ jobs:
           ls -la /tmp/debbuild/zen-tuner_*.deb
           dpkg -c /tmp/debbuild/zen-tuner_*.deb | grep -E 'usr/bin/zen-tuner|usr/lib/zen-tuner/zen_tuner\.py|contrib/prime95/mprime|contrib/y-cruncher/y-cruncher'
           apt-get install -y /tmp/debbuild/zen-tuner_*.deb
+          test "$(zen-tuner --version)" = "zen-tuner ${VERSION}"
           zen-tuner --help
           cp /tmp/debbuild/zen-tuner_*.deb dist/
 
