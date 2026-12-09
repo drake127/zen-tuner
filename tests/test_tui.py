@@ -3,6 +3,8 @@ Unit tests for CursesPresenter rendering and input handling against a fake curse
 """
 
 import curses
+import threading
+from typing import Any, cast
 
 import pytest
 
@@ -11,6 +13,7 @@ from lib.models import CoreSmuMetrics, CoreStats, FailedRun, PhysicalCore, RunSt
 from lib.presenter import SessionInfo
 from lib.tui import CursesPresenter
 from lib.ui import Logger, Tone
+from lib.views import BASIC_COLUMNS, find_column
 
 
 class FakeScreen:
@@ -21,9 +24,16 @@ class FakeScreen:
         self.keys = list(keys or [])
         self.calls: list[tuple[int, int, str, int]] = []
         self.grid = [[" "] * width for _ in range(height)]
+        self.rendered = threading.Event()
 
     def getmaxyx(self):
         return self.height, self.width
+
+    def keypad(self, _flag):
+        pass
+
+    def nodelay(self, _flag):
+        pass
 
     def addstr(self, y, x, text, attr=0):
         self.calls.append((y, x, text, attr))
@@ -39,10 +49,15 @@ class FakeScreen:
     clear = erase
 
     def refresh(self):
-        pass
+        self.rendered.set()
 
     def text(self) -> str:
         return "\n".join("".join(row) for row in self.grid)
+
+
+def set_screen(presenter: CursesPresenter, screen: FakeScreen) -> FakeScreen:
+    presenter._stdscr = cast(Any, screen)
+    return screen
 
 
 def slot(core_idx, slot_idx, ccd_idx=0, enabled=True, **overrides) -> CoreSmuMetrics:
@@ -63,9 +78,13 @@ def presenter(cores):
     p = CursesPresenter(cores)
     p.on_session_start(SessionInfo(profile="Smallest FFTs", hyperthreading_mode="cycle", target_iterations=2,
                                    total_cycles=3))
-    p._stdscr = FakeScreen()
+    set_screen(p, FakeScreen())
     yield p
     p._stdscr = None
+
+
+def screen_of(presenter: CursesPresenter) -> FakeScreen:
+    return cast(FakeScreen, presenter._stdscr)
 
 
 def test_render_with_smu(presenter, cores):
@@ -75,7 +94,7 @@ def test_render_with_smu(presenter, cores):
     presenter.on_core_start(2, cores[0], "Phase 2/3: 1T (CPU 12)")
     presenter.on_telemetry_sample(make_sample(4850.0, 4650.0))
     presenter._render()
-    screen = presenter._stdscr.text()
+    screen = screen_of(presenter).text()
 
     assert "Zen Tuner  [Smallest FFTs]" in screen
     assert "Cycle 2/3 [Phase 2/3: T1 (1T)]" in screen
@@ -90,7 +109,7 @@ def test_render_with_smu(presenter, cores):
 def test_render_without_smu(presenter):
     presenter.stats[0] = CoreStats(failed_runs=(FailedRun(1, "prime95", make_result(RunStatus.ERROR)),))
     presenter._render()
-    screen = presenter._stdscr.text()
+    screen = screen_of(presenter).text()
     assert "ryzen_smu telemetry not available" in screen
     assert "Physical Cores" in screen
     assert "Core Status   Pass Fail" in screen
@@ -101,16 +120,17 @@ def test_status_and_star_overlays(presenter, monkeypatch):
     monkeypatch.setattr(presenter, "_attr", lambda tone, bold=False: {Tone.PASS: 100, Tone.WARN: 200}.get(tone, 0))
     presenter.stats[0] = CoreStats(passes=1)
     presenter._draw_cores_pane(top=0, left=0, height=20, width=50, state=presenter.ui_state())
-    calls = presenter._stdscr.calls
-    # Status is drawn in its own tone exactly at the Status column; the gold star keeps the star tone
-    assert (3, 1 + 5, "PASS    ", 100) in calls
+    calls = screen_of(presenter).calls
+    status_x, status_col = find_column(BASIC_COLUMNS, "Status")
+    # Status is drawn in its own tone at the Status column; the gold star keeps the star tone
+    assert (3, 1 + status_x, status_col.fmt("PASS"), 100) in calls
     assert (3, 1, "*", 200) in calls
 
 
 def test_terminal_too_small(presenter):
-    presenter._stdscr = FakeScreen(height=10, width=60)
+    screen = set_screen(presenter, FakeScreen(height=10, width=60))
     presenter._render()
-    assert "Terminal window too small" in presenter._stdscr.text()
+    assert "Terminal window too small" in screen.text()
 
 
 def test_emit_logs_and_marks_dirty(tmp_path, cores):
@@ -127,19 +147,19 @@ def test_scroll_keys(presenter):
     for i in range(50):
         presenter.log.append(f"line {i}")
     presenter._log_visible = 10
-    presenter._stdscr = FakeScreen(keys=[curses.KEY_UP, curses.KEY_PPAGE])
+    set_screen(presenter, FakeScreen(keys=[curses.KEY_UP, curses.KEY_PPAGE]))
     assert presenter._handle_input() == (False, True)
     assert presenter.log.view(10)[1] == 13
 
-    presenter._stdscr = FakeScreen(keys=[curses.KEY_END])
+    set_screen(presenter, FakeScreen(keys=[curses.KEY_END]))
     assert presenter._handle_input() == (False, True)
     assert presenter.log.view(10)[1] == 0
 
-    presenter._stdscr = FakeScreen(keys=[curses.KEY_HOME])
+    set_screen(presenter, FakeScreen(keys=[curses.KEY_HOME]))
     assert presenter._handle_input() == (False, True)
     assert presenter.log.view(10)[1] == 40
 
-    presenter._stdscr = FakeScreen(keys=[])
+    set_screen(presenter, FakeScreen(keys=[]))
     assert presenter._handle_input() == (False, False)
 
 
@@ -148,14 +168,14 @@ def test_log_pane_scroll_hint(presenter):
         presenter.log.append(f"line {i}")
     presenter.log.scroll(5, 10)
     presenter._draw_log_pane(top=0, left=0, height=12, width=60)
-    screen = presenter._stdscr.text()
+    screen = screen_of(presenter).text()
     assert "↑ 5 lines | End=follow" in screen
     assert "line 44" in screen and "line 45" not in screen
 
 
 def test_resize_key_requests_clear(presenter, monkeypatch):
     monkeypatch.setattr(curses, "update_lines_cols", lambda: None)
-    presenter._stdscr = FakeScreen(keys=[curses.KEY_RESIZE])
+    set_screen(presenter, FakeScreen(keys=[curses.KEY_RESIZE]))
     assert presenter._handle_input() == (True, True)
 
 
@@ -182,6 +202,24 @@ def test_ui_loop_restores_terminal_on_crash(presenter, monkeypatch, capsys):
     assert not presenter._running
     assert restored == [True]
     assert "RuntimeError: boom" in capsys.readouterr().err
+
+
+def test_start_and_close_lifecycle(cores, monkeypatch):
+    screen = FakeScreen()
+    ended = []
+    for attr in ("noecho", "cbreak", "nocbreak", "echo", "curs_set", "mousemask", "mouseinterval"):
+        monkeypatch.setattr(curses, attr, lambda *_a: None)
+    monkeypatch.setattr(curses, "initscr", lambda: screen)
+    monkeypatch.setattr(curses, "has_colors", lambda: False)
+    monkeypatch.setattr(curses, "endwin", lambda: ended.append(True))
+    monkeypatch.setattr("lib.tui.select.select", lambda _r, _w, _x, _t: ([], [], []))
+
+    presenter = CursesPresenter(cores, refresh_interval=0.1)
+    presenter.start()
+    assert screen.rendered.wait(5.0)
+    presenter.close()
+    assert ended == [True]
+    assert "Zen Tuner" in screen.text()
 
 
 def test_close_without_start_is_noop(cores):

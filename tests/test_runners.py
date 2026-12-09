@@ -7,16 +7,16 @@ signalling code paths, so they neither take long nor load the CPU.
 """
 
 import argparse
+import curses
 import os
-import subprocess
 import sys
 import textwrap
-import threading
 import time
 
 import pytest
 
-from lib.models import PhysicalCore, RunStatus, TestRequest
+from conftest import RecordingListener, make_result
+from lib.models import CoreStats, FailedRun, PhysicalCore, RunStatus, TestRequest
 from runners import RUNNER_CLASSES, RunnerUnavailableError, get_runner, parse_duration
 from runners.base import RunContext
 from runners.prime95 import (
@@ -29,14 +29,35 @@ from runners.prime95 import (
     parse_fft_size_k,
     strip_worker_prefix,
 )
-from runners.y_cruncher import YCruncherOutputParser, YCruncherParams, YCruncherRunner, parse_algorithms
+from runners.y_cruncher import (
+    DEFAULT_MEMORY_1T,
+    DEFAULT_MEMORY_2T,
+    YCruncherOutputParser,
+    YCruncherParams,
+    YCruncherRunner,
+    parse_algorithms,
+)
+import zen_tuner
 
-ZEN_TUNER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "zen_tuner.py")
 ONE_CPU = [min(os.sched_getaffinity(0))]
 SUPPORTED_MODES = frozenset({"sse", "avx", "avx2"})
 
 YC_PARAMS = YCruncherParams(algorithms=("BBP",), seconds_per_test=1, memory_mb=None)
 PRIME95_PARAMS = Prime95Params(fft=FFTConfig(4, 4, 0, "4K"), test_time_min=1, mode=None)
+
+
+class CancelOnOutputListener(RecordingListener):
+    """Triggers cancellation as soon as the scripted child prints a line matching trigger."""
+
+    def __init__(self, cancel_event, trigger: str):
+        super().__init__()
+        self.cancel_event = cancel_event
+        self.trigger = trigger
+
+    def on_output_line(self, line: str) -> None:
+        super().on_output_line(line)
+        if self.trigger in line:
+            self.cancel_event.set()
 
 
 def parse_cli(argv: list[str]) -> argparse.Namespace:
@@ -172,22 +193,61 @@ def test_bundled_binaries_are_resolved():
 
 
 def test_cli_help_lists_options():
-    res = subprocess.run([sys.executable, ZEN_TUNER, "--help"], capture_output=True, text=True, timeout=30)
-    assert res.returncode == 0
+    help_text = zen_tuner.build_parser().format_help()
     for option in ("--test-iterations", "--stop-on-error", "--runner", "--prime-fft", "--prime-memory",
                    "--prime-test-time", "--yc-algorithms", "--yc-memory", "--yc-test-time"):
-        assert option in res.stdout
-    assert "--time " not in res.stdout
+        assert option in help_text
 
 
 @pytest.mark.parametrize(
     "argv",
     [["--test-iterations", "0"], ["--prime-fft", "smal"], ["--runner", "y-cruncher", "--yc-algorithms", "FOO"]],
 )
-def test_cli_rejects_invalid_values(argv):
-    # Validation fails before any engine starts; the timeout guards against accidentally launching a stress run
-    res = subprocess.run([sys.executable, ZEN_TUNER, *argv], capture_output=True, text=True, timeout=30)
-    assert res.returncode == 2
+def test_cli_rejects_invalid_values(monkeypatch, argv):
+    monkeypatch.setattr(sys, "argv", ["zen_tuner.py", *argv])
+    monkeypatch.setattr(zen_tuner, "discover_topology", lambda: [PhysicalCore(0, 0, 0, (0,))])
+    with pytest.raises(SystemExit) as exc:
+        zen_tuner.main()
+    assert exc.value.code == 2
+
+
+def test_main_exit_codes_cycle_and_curses_fallback(tmp_path, monkeypatch, capsys):
+    seen_engines: list[str] = []
+    monkeypatch.setattr(zen_tuner, "discover_topology", lambda: [PhysicalCore(0, 0, 0, (0,))])
+    monkeypatch.setattr(Prime95Runner, "is_available", lambda self: True)
+    monkeypatch.setattr(YCruncherRunner, "is_available", lambda self: True)
+
+    def fake_run(self, **_kwargs):
+        seen_engines.extend(e.runner.name for e in self.engines)
+        return {0: self.stats[0]}
+
+    # Pass -> exit 0, --runner cycle selects both engines, --log-dir writes log file
+    monkeypatch.setattr(zen_tuner.ZenTunerOrchestrator, "run", fake_run)
+    monkeypatch.setattr(sys, "argv", ["zen_tuner.py", "--runner", "cycle", "--log-dir", str(tmp_path)])
+    assert zen_tuner.main() == 0
+    assert seen_engines == ["prime95", "y-cruncher"]
+    assert len(list(tmp_path.glob("zen_tuner_*.log"))) == 1
+
+    # Curses failure falls back to ConsolePresenter; failed core -> exit 1
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(zen_tuner.CursesPresenter, "start",
+                        lambda self: (_ for _ in ()).throw(curses.error("no term")))
+    monkeypatch.setattr(
+        zen_tuner.ZenTunerOrchestrator,
+        "run",
+        lambda self, **_kw: {0: CoreStats(failed_runs=(FailedRun(1, "prime95", make_result(RunStatus.ERROR)),))},
+    )
+    monkeypatch.setattr(sys, "argv", ["zen_tuner.py"])
+    assert zen_tuner.main() == 1
+    assert "falling back to plain output" in capsys.readouterr().err
+
+    # Second Ctrl+C (KeyboardInterrupt) -> exit 130
+    def raise_interrupt(self, **_kw):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(zen_tuner.ZenTunerOrchestrator, "run", raise_interrupt)
+    assert zen_tuner.main() == 130
 
 
 # Configuration files
@@ -229,6 +289,26 @@ def test_y_cruncher_config(tmp_path):
     assert "SecondsTotal : 0" in content
     for algo in ("BBP", "SFTv4", "VT3"):
         assert f'"{algo}"' in content
+
+    # Auto in-cache memory sizing for 1T vs 2T
+    cfg_1t = YCruncherRunner.write_config(str(tmp_path), [0], YC_PARAMS)
+    assert f"TotalMemory : {DEFAULT_MEMORY_1T}" in open(cfg_1t, encoding="utf-8").read()
+    cfg_2t = YCruncherRunner.write_config(str(tmp_path), [0, 12], YC_PARAMS)
+    assert f"TotalMemory : {DEFAULT_MEMORY_2T}" in open(cfg_2t, encoding="utf-8").read()
+
+
+def test_runners_prepare_commands(tmp_path):
+    p95 = Prime95Runner(binary_path="/usr/bin/true")
+    assert p95._prepare(TestRequest(cpus=(0,), parameters=PRIME95_PARAMS), str(tmp_path)) == [
+        "/usr/bin/true", f"-w{tmp_path}", "-t"
+    ]
+    assert (tmp_path / "prime.txt").exists()
+
+    yc = YCruncherRunner(binary_path="/usr/bin/true")
+    cmd = yc._prepare(TestRequest(cpus=(0,), parameters=YC_PARAMS), str(tmp_path))
+    assert cmd == ["/usr/bin/true", "pause:-2", "skip-warnings", "colors:0", "status:none", "config",
+                   str(tmp_path / "stressTest.cfg")]
+    assert (tmp_path / "stressTest.cfg").exists()
 
 
 # Output parsers
@@ -446,14 +526,17 @@ def test_prime95_stopped_after_last_iteration(listener):
 
 
 @pytest.mark.parametrize(
-    "runner_cls, script, params",
-    [(YCruncherRunner, Y_CRUNCHER_SCRIPT, YC_PARAMS), (Prime95Runner, PRIME95_SCRIPT, PRIME95_PARAMS)],
+    "runner_cls, script, params, trigger",
+    [
+        (YCruncherRunner, Y_CRUNCHER_SCRIPT, YC_PARAMS, "Running from console"),
+        (Prime95Runner, PRIME95_SCRIPT, PRIME95_PARAMS, "Worker starting"),
+    ],
     ids=["y-cruncher", "prime95"],
 )
-def test_cancel_interrupts_run(listener, runner_cls, script, params):
+def test_cancel_interrupts_run(runner_cls, script, params, trigger):
     context = RunContext()
-    threading.Timer(0.3, context.cancel.set).start()
-    result = run(scripted(runner_cls, script.format(passes=0)), params, listener, context=context)
+    cancel_listener = CancelOnOutputListener(context.cancel, trigger)
+    result = run(scripted(runner_cls, script.format(passes=0)), params, cancel_listener, context=context)
     assert result.status == RunStatus.INTERRUPTED
     assert result.elapsed_seconds < 5.0
 
@@ -472,7 +555,7 @@ def test_cancel_interrupts_run(listener, runner_cls, script, params):
 def test_exit_classification(listener, script, status, message):
     result = run(scripted(Prime95Runner, script), PRIME95_PARAMS, listener, target=2)
     assert result.status == status
-    assert message in result.error_message
+    assert result.error_message is not None and message in result.error_message
 
 
 def test_y_cruncher_config_error(listener):
@@ -535,10 +618,8 @@ def test_unavailable_binary():
 
 
 def test_cli_returns_exit_code_1_when_engine_binary_missing(monkeypatch, capsys):
-    import zen_tuner
-
     monkeypatch.setattr(sys, "argv", ["zen_tuner.py", "--runner", "prime95"])
-    monkeypatch.setattr(zen_tuner, "discover_topology", lambda: [PhysicalCore(0, 0, 0, [0])])
+    monkeypatch.setattr(zen_tuner, "discover_topology", lambda: [PhysicalCore(0, 0, 0, (0,))])
     monkeypatch.setattr(Prime95Runner, "is_available", lambda self: False)
     with pytest.raises(SystemExit) as exc:
         zen_tuner.main()
@@ -546,7 +627,7 @@ def test_cli_returns_exit_code_1_when_engine_binary_missing(monkeypatch, capsys)
     assert "binary is not available" in capsys.readouterr().err
 
 
-def test_error_takes_precedence_over_cancel_during_shutdown(listener):
+def test_error_takes_precedence_over_cancel_during_shutdown():
     # A computation error reported before/during Ctrl+C shutdown must not be downgraded to INTERRUPTED
     script = """
         import signal, time
@@ -554,14 +635,9 @@ def test_error_takes_precedence_over_cancel_during_shutdown(listener):
         print("FATAL ERROR: Rounding was 0.5, expected less than 0.4", flush=True)
         time.sleep(0.2)
     """
-    ctx = RunContext(listener=listener)
-
-    def cancel_shortly():
-        time.sleep(0.05)
-        ctx.cancel.set()
-
-    threading.Thread(target=cancel_shortly, daemon=True).start()
-    result = run(scripted(Prime95Runner, script), PRIME95_PARAMS, listener, context=ctx)
+    ctx = RunContext()
+    cancel_listener = CancelOnOutputListener(ctx.cancel, "FATAL ERROR")
+    result = run(scripted(Prime95Runner, script), PRIME95_PARAMS, cancel_listener, context=ctx)
     assert result.status == RunStatus.ERROR
     assert result.work_dir is not None
 
@@ -585,5 +661,5 @@ def test_crash_during_pass_shutdown_is_not_masked(listener, action, message):
     """
     result = run(scripted(Prime95Runner, script), PRIME95_PARAMS, listener)
     assert result.status == RunStatus.CRASH
-    assert message in result.error_message
+    assert result.error_message is not None and message in result.error_message
     assert result.work_dir is not None

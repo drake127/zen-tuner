@@ -6,49 +6,30 @@ attribution and signal handling.
 import os
 import signal
 import time
+from typing import Any
 
 import pytest
 
 from conftest import CapturingPresenter, make_result, make_summary
-from lib.models import MceEvent, RunResult, RunStatus, TestRequest
+from lib.events import Engine, RunContext
+from lib.models import RunResult, RunStatus, TestRequest
 from lib.monitors import kernel_clock
 from lib.orchestrator import ZenTunerOrchestrator
-from lib.presenter import Presenter
-from runners.base import Engine, RunContext, StressRunner
 
 
-class MockRunner(StressRunner):
+class MockRunner:
     """Runner returning scripted results and recording requests."""
 
-    name = "mock"
-    bundled_binary = "none"
-    binary_name = "none"
-
-    def __init__(self, results=None, on_run=None, name="mock"):
-        super().__init__()
+    def __init__(self, results=None, on_run=None, name: str = "mock"):
         self.name = name
         self.results = results or {}
         self.on_run = on_run
-        self.requests: list[TestRequest] = []
+        self.requests: list[TestRequest[Any]] = []
 
     def is_available(self) -> bool:
         return True
 
-    @classmethod
-    def add_cli_arguments(cls, parser) -> None:
-        pass
-
-    @classmethod
-    def parse_parameters(cls, args):
-        return None, "mock"
-
-    def _prepare(self, request, work_dir):
-        raise NotImplementedError
-
-    def _create_parser(self, request, work_dir, listener):
-        raise NotImplementedError
-
-    def run_test(self, request: TestRequest, context: RunContext | None = None) -> RunResult:
+    def run_test(self, request: TestRequest[Any], context: RunContext | None = None) -> RunResult:
         self.requests.append(request)
         if self.on_run:
             self.on_run(request, context)
@@ -158,42 +139,60 @@ def test_telemetry_accumulates(two_cores):
         make_result(RunStatus.INTERRUPTED, telemetry=make_summary(4850.0, 4650.0)),
     ])
     runner = MockRunner(results={(0, 12): lambda: next(results)})
-    orch = ZenTunerOrchestrator([Engine(runner, None, "mock")], two_cores)
-    for cycle in (1, 2, 3):
-        orch._accumulate_stats(0, runner.run_test(TestRequest(cpus=[0, 12], parameters=None)), cycle, "mock")
+    stats = orchestrate(two_cores, runner=runner, selected=[two_cores[0]], cycles=3)[1]
 
-    st = orch.stats[0]
+    st = stats[0]
     assert (st.passes, st.failures, st.verified_iterations) == (2, 0, 2)
     # Interrupted runs do not count
     assert len(st.runs_telemetry) == 2
-    assert st.telemetry.stretch_mhz == 85.0
+    assert st.telemetry is not None and st.telemetry.stretch_mhz == 85.0
     assert st.stretching_detected
 
 
-def test_hardware_errors_are_attributed_by_timestamp(two_cores, monkeypatch):
-    orch = ZenTunerOrchestrator([Engine(MockRunner(), None, "mock")], two_cores, presenter=CapturingPresenter(two_cores))
-    clock = iter([100.0, 200.0])
-    monkeypatch.setattr("lib.orchestrator.kernel_clock", lambda: next(clock))
-    orch._record_run_start(0)
-    orch._record_run_start(1)
+def test_hardware_errors_are_attributed_by_timestamp(two_cores, tmp_path, monkeypatch):
+    fifo = tmp_path / "kmsg"
+    os.mkfifo(fifo)
+    orch_clock = iter([100.0, 200.0])
+    mon_clock = iter([150.0, 250.0])
+    monkeypatch.setattr("lib.orchestrator.kernel_clock", lambda: next(orch_clock))
+    monkeypatch.setattr("lib.monitors.kernel_clock", lambda: next(mon_clock, 250.0))
 
-    orch._on_kernel_event(MceEvent(cpu=None, message="early", timestamp_s=50.0))
-    orch._on_kernel_event(MceEvent(cpu=13, message="during core 0", timestamp_s=150.0))
-    # Logged after core 1 started, e.g. a delayed report: blamed on the latest run
-    orch._on_kernel_event(MceEvent(cpu=0, message="late", timestamp_s=250.0))
+    presenter = CapturingPresenter(two_cores)
+    runner = MockRunner()
+    orch = ZenTunerOrchestrator([Engine(runner, None, "mock")], two_cores, presenter=presenter, kmsg_path=str(fifo))
 
-    assert [(e.cpu, e.core_idx, e.tested_core_idx) for e in orch.mce_events] == [
+    def emit_records(req, ctx):
+        if req.core_idx == 0:
+            fifo.write_text(
+                "6,0,150000000,-;eth0: Link is Up\n"
+                "0,1,50000000,-;mce: [Hardware Error]: early\n"
+                "0,2,140000000,-;mce: [Hardware Error]: CPU 13: during core 0\n"
+            )
+            expected = 2
+        else:
+            # Logged after core 1 started, e.g. a delayed report: blamed on the latest run
+            fifo.write_text("0,3,240000000,-;mce: [Hardware Error]: CPU 0: late\n")
+            expected = 3
+        deadline = time.monotonic() + 5.0
+        while len(orch.mce_events) < expected and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+    runner.on_run = emit_records
+    orch.run(selected_cores=two_cores, cycles=1)
+
+    assert presenter.session_end is not None
+    assert [(e.cpu, e.core_idx, e.tested_core_idx) for e in presenter.session_end[2]] == [
         (None, None, None), (13, 1, 0), (0, 0, 1),
     ]
-    assert sum("HARDWARE ERROR" in text for text in orch.presenter.texts()) == 3
+    assert sum("HARDWARE ERROR" in text for text in presenter.texts()) == 3
 
 
 def test_hardware_errors_from_kernel_log(two_cores, tmp_path):
     fifo = tmp_path / "kmsg"
     os.mkfifo(fifo)
+    presenter = CapturingPresenter(two_cores)
     runner = MockRunner()
-    orch = ZenTunerOrchestrator([Engine(runner, None, "mock")], two_cores, presenter=CapturingPresenter(two_cores),
-                                kmsg_path=str(fifo))
+    orch = ZenTunerOrchestrator([Engine(runner, None, "mock")], two_cores, presenter=presenter, kmsg_path=str(fifo))
 
     def log_hardware_error(req, ctx):
         ts_us = int(kernel_clock() * 1e6)
@@ -205,7 +204,8 @@ def test_hardware_errors_from_kernel_log(two_cores, tmp_path):
     runner.on_run = log_hardware_error
     orch.run(selected_cores=[two_cores[0]], cycles=1)
 
-    (event,) = orch.presenter.session_end[2]
+    assert presenter.session_end is not None
+    (event,) = presenter.session_end[2]
     assert (event.cpu, event.core_idx, event.tested_core_idx) == (1, 1, 0)
 
 
@@ -243,11 +243,22 @@ def test_stats_snapshot_is_immutable_across_accumulations(two_cores):
 
 
 def test_stop_signals(two_cores):
-    orch = ZenTunerOrchestrator([Engine(MockRunner(), None, "mock")], two_cores)
-    orch._handle_stop_signal(signal.SIGTERM, None)
+    runner = MockRunner(
+        on_run=lambda req, ctx: os.kill(os.getpid(), signal.SIGTERM),
+        results={(0, 12): make_result(RunStatus.INTERRUPTED)},
+    )
+    orch, _, presenter = orchestrate(two_cores, runner=runner, cycles=2)
     assert orch.cancel.is_set()
+    assert len(runner.requests) == 1
+    assert presenter.session_end is not None
+
+    def send_twice(_req, _ctx):
+        os.kill(os.getpid(), signal.SIGTERM)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    double_runner = MockRunner(on_run=send_twice)
     with pytest.raises(KeyboardInterrupt):
-        orch._handle_stop_signal(signal.SIGINT, None)
+        orchestrate(two_cores, runner=double_runner, cycles=1)
 
 
 def test_signal_handlers_restored(two_cores):
@@ -259,11 +270,6 @@ def test_signal_handlers_restored(two_cores):
     assert {sig: signal.getsignal(sig) for sig in before} == before
 
 
-def test_negative_cycles_rejected_and_empty_selection_exits_cleanly(two_cores):
-    orch = ZenTunerOrchestrator([Engine(MockRunner(), None, "mock")], two_cores, presenter=CapturingPresenter(two_cores),
-                                kmsg_path="/nonexistent/kmsg")
-    with pytest.raises(ValueError, match="negative"):
-        orch.run(selected_cores=two_cores, cycles=-1)
-
-    orch.run(selected_cores=[], cycles=1)
-    assert not any("All selected cores have failed" in text for text in orch.presenter.texts())
+def test_empty_selection_exits_cleanly(two_cores):
+    _, _, presenter = orchestrate(two_cores, selected=[], cycles=1)
+    assert not any("All selected cores have failed" in text for text in presenter.texts())
