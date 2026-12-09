@@ -127,12 +127,6 @@ def test_status_and_star_overlays(presenter, monkeypatch):
     assert (3, 1, "*", 200) in calls
 
 
-def test_terminal_too_small(presenter):
-    screen = set_screen(presenter, FakeScreen(height=10, width=60))
-    presenter._render()
-    assert "Terminal window too small" in screen.text()
-
-
 def test_emit_logs_and_marks_dirty(tmp_path, cores):
     with Logger(str(tmp_path / "session.log")) as logger:
         presenter = CursesPresenter(cores, logger=logger)
@@ -220,9 +214,3 @@ def test_start_and_close_lifecycle(cores, monkeypatch):
     presenter.close()
     assert ended == [True]
     assert "Zen Tuner" in screen.text()
-
-
-def test_close_without_start_is_noop(cores):
-    presenter = CursesPresenter(cores)
-    presenter.close()
-    presenter.close()

@@ -10,6 +10,7 @@ from lib.cpu import detect_cpu_instruction_sets, get_default_instruction_set
 @pytest.mark.parametrize(
     "flags, expected, default",
     [
+        ("fpu vme sse sse2 avx", {"sse", "avx"}, "avx"),
         ("fpu vme sse sse2 avx avx2", {"sse", "avx", "avx2"}, "avx2"),
         ("fpu vme sse sse2 avx avx2 avx512f", {"sse", "avx", "avx2", "avx512"}, "avx512"),
         ("fpu vme sse sse2", {"sse"}, "sse"),
@@ -24,16 +25,3 @@ def test_detect_from_mock_cpuinfo(tmp_path, flags, expected, default):
         assert get_default_instruction_set(supported) == default
     finally:
         detect_cpu_instruction_sets.cache_clear()
-
-
-@pytest.mark.parametrize(
-    "supported, expected",
-    [
-        ({"sse"}, "sse"),
-        ({"sse", "avx"}, "avx"),
-        ({"sse", "avx", "avx2"}, "avx2"),
-        ({"sse", "avx", "avx2", "avx512"}, "avx512"),
-    ],
-)
-def test_default_instruction_set_hierarchy(supported, expected):
-    assert get_default_instruction_set(supported) == expected

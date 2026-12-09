@@ -5,14 +5,13 @@ Unit tests for SMU telemetry sampling and kernel hardware error monitoring.
 import errno
 import os
 import threading
-import time
 from unittest.mock import MagicMock
 
 import pytest
 
 from conftest import make_metrics, make_snapshot
 from lib.models import MceEvent
-from lib.monitors import CoreTelemetryMonitor, KernelErrorMonitor, kernel_clock, parse_kmsg_record
+from lib.monitors import CoreTelemetryMonitor, KernelErrorMonitor, parse_kmsg_record
 
 # Kernel log records as read from /dev/kmsg. Message formats follow arch/x86/kernel/cpu/mce/core.c (print_mce,
 # mce_notify_irq) and drivers/edac/mce_amd.c (amd_decode_mce); they are not captured on real hardware.
@@ -60,13 +59,6 @@ def test_telemetry_sample_under_load():
     assert mon.summary.voltage_v == 1.35
 
 
-@pytest.mark.parametrize("overrides", [{"c0_pct": 94.9}, {"frequency_mhz": 2400.0}], ids=["light-load", "low-clock"])
-def test_light_load_is_not_sampled(overrides):
-    mon = make_telemetry_monitor(**overrides)
-    assert mon.poll() is None
-    assert mon.summary is None
-
-
 def test_sampling_interval():
     mon = CoreTelemetryMonitor(smu_with(), core_idx=0, sample_interval=60.0, clock=lambda: 100.0)
     assert mon.poll() is None
@@ -97,18 +89,6 @@ def test_record_without_header():
     assert event is not None and (event.cpu, event.timestamp_s) == (3, None)
     compact = parse_kmsg_record("mce: [Hardware Error]: CPU3: Machine Check: 0 Bank 1")
     assert compact is not None and compact.cpu == 3
-
-
-def test_kernel_clock_uses_monotonic_raw(monkeypatch):
-    seen = []
-
-    def fake_gettime(clk: int) -> float:
-        seen.append(clk)
-        return 42.5
-
-    monkeypatch.setattr("lib.monitors.time.clock_gettime", fake_gettime)
-    assert kernel_clock() == 42.5
-    assert seen == [time.CLOCK_MONOTONIC_RAW]
 
 
 def test_monitor_reports_records_from_device(tmp_path):

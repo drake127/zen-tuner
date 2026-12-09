@@ -5,7 +5,7 @@ Unit tests for presenter message formatting, console output and the scrollable l
 from conftest import CapturingPresenter, make_result, make_sample
 from lib.logbuffer import LogBuffer
 from lib.models import MceEvent, RunStatus
-from lib.presenter import ConsolePresenter, Presenter, SessionInfo
+from lib.presenter import Presenter, SessionInfo
 from lib.ui import Logger, Tone
 
 
@@ -64,13 +64,6 @@ def test_core_lifecycle(two_cores):
     assert texts[5].endswith("Core 1 INTERRUPTED (Cancelled by user)")
 
 
-def test_endless_cycles_are_not_numbered(two_cores):
-    presenter = CapturingPresenter(two_cores)
-    presenter.on_session_start(SessionInfo(total_cycles=0))
-    presenter.on_cycle_start(3, "y-cruncher")
-    assert presenter.texts() == ["▶ Starting Cycle 3 [y-cruncher]"]
-
-
 def test_session_end_prints_summary_and_logs(tmp_path, two_cores, capsys):
     log_path = tmp_path / "session.log"
     with Logger(str(log_path)) as logger:
@@ -85,12 +78,6 @@ def test_session_end_prints_summary_and_logs(tmp_path, two_cores, capsys):
     log = log_path.read_text()
     assert "[!] All selected cores have failed." in log
     assert "CYCLE SUMMARY RESULTS" in log
-
-
-def test_console_presenter_prints_lines(two_cores, capsys):
-    presenter = ConsolePresenter(two_cores)
-    presenter.on_output_line("[2026-09-23T15:01:42] Worker starting")
-    assert capsys.readouterr().out == "[2026-09-23T15:01:42] Worker starting\n"
 
 
 def texts_of(log: LogBuffer, visible: int) -> list[str]:

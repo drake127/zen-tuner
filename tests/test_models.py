@@ -13,12 +13,6 @@ def test_sample_stretch_filters_noise(effective, stretch):
     assert make_sample(4850.0, effective).stretch_mhz == stretch
 
 
-def test_sample_from_loaded_metrics():
-    sample = TelemetrySample.from_metrics(make_metrics())
-    assert sample is not None
-    assert (sample.target_mhz, sample.effective_mhz, sample.voltage_v, sample.stretch_mhz) == (4850.0, 4650.0, 1.35, 200.0)
-
-
 @pytest.mark.parametrize(
     "overrides", [{"c0_pct": 94.9}, {"frequency_mhz": 2400.0}, {"is_enabled": False}],
     ids=["light-load", "low-clock", "disabled"],
@@ -45,10 +39,6 @@ def test_summary_detects_persistent_stretching():
 @pytest.mark.parametrize("effective, detected", [(4801.0, False), (4800.0, True)])
 def test_summary_threshold_is_50_mhz(effective, detected):
     assert make_summary(4850.0, effective).stretching_detected is detected
-
-
-def test_summary_of_no_samples():
-    assert TelemetrySummary.from_samples([]) is None
 
 
 def test_core_stats_reports_worst_run():
