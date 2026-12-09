@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """
-Parses CHANGELOG.md (Keep a Changelog format) as the single source of truth for
-version numbers, Debian changelog generation, and GitHub Release notes.
+Reads the project version from pyproject.toml and formats CHANGELOG.md for Debian packaging and release notes.
 """
 
 import argparse
@@ -12,6 +11,7 @@ from pathlib import Path
 import re
 import sys
 import textwrap
+import tomllib
 
 HEADING_RE = re.compile(r"^##\s+\[([^\]]+)\](?:\([^)]*\))?(?:\s*-\s*(\d{4}-\d{2}-\d{2}))?\s*$")
 
@@ -24,16 +24,29 @@ class ReleaseEntry:
     body: str
 
 
-def parse_changelog(text: str) -> list[ReleaseEntry]:
-    """Extracts released version entries from Keep a Changelog Markdown text."""
+def read_project_version(pyproject_path: Path) -> str:
+    """Reads [project].version from pyproject.toml."""
+    with open(pyproject_path, "rb") as f:
+        return str(tomllib.load(f)["project"]["version"])
+
+
+def parse_changelog(text: str) -> tuple[list[ReleaseEntry], str | None]:
+    """Extracts released version entries and any Unreleased section body from Keep a Changelog text."""
     entries: list[ReleaseEntry] = []
+    unreleased: str | None = None
     current_version: str | None = None
     current_date: str | None = None
     lines: list[str] = []
 
     def flush() -> None:
-        if current_version is not None and current_version.lower() != "unreleased":
-            entries.append(ReleaseEntry(current_version, current_date, "\n".join(lines).strip()))
+        nonlocal unreleased
+        if current_version is None:
+            return
+        body = "\n".join(lines).strip()
+        if current_version.lower() == "unreleased":
+            unreleased = body or None
+        else:
+            entries.append(ReleaseEntry(current_version, current_date, body))
 
     for line in text.splitlines():
         match = HEADING_RE.match(line)
@@ -44,10 +57,7 @@ def parse_changelog(text: str) -> list[ReleaseEntry]:
         elif current_version is not None:
             lines.append(line)
     flush()
-
-    if not entries:
-        raise ValueError("No released versions found in changelog")
-    return entries
+    return entries, unreleased
 
 
 def read_maintainer(control_path: Path) -> str:
@@ -116,28 +126,33 @@ def render_debian_changelog(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Extract version, Debian changelog, and release notes from CHANGELOG.md."
+        description="Read project version from pyproject.toml and format CHANGELOG.md for Debian and releases."
     )
+    parser.add_argument("--pyproject", type=Path, default=Path("pyproject.toml"))
     parser.add_argument("--changelog", type=Path, default=Path("CHANGELOG.md"))
     parser.add_argument("--control", type=Path, default=Path("packaging/debian/control"))
     parser.add_argument("--package", default="zen-tuner")
     parser.add_argument("--date", default=None, help="Fallback RFC 2822 date when an entry omits YYYY-MM-DD")
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--version", action="store_true", help="Print latest released version")
+    mode.add_argument("--version", action="store_true", help="Print project version from pyproject.toml")
     mode.add_argument("--debian", action="store_true", help="Print full Debian changelog")
     mode.add_argument("--notes", nargs="?", const="", metavar="VERSION", help="Print Markdown notes for VERSION")
     args = parser.parse_args(argv)
 
-    entries = parse_changelog(args.changelog.read_text(encoding="utf-8"))
+    project_version = read_project_version(args.pyproject)
     if args.version:
-        print(entries[0].version)
+        print(project_version)
         return 0
+
+    entries, unreleased = parse_changelog(args.changelog.read_text(encoding="utf-8"))
     if args.debian:
+        if not entries or entries[0].version != project_version:
+            entries = [ReleaseEntry(project_version, None, unreleased or f"Release {project_version}."), *entries]
         maintainer = read_maintainer(args.control)
         sys.stdout.write(render_debian_changelog(entries, args.package, maintainer, args.date))
         return 0
 
-    target = args.notes or entries[0].version
+    target = args.notes or project_version
     for entry in entries:
         if entry.version == target:
             print(entry.body)

@@ -10,7 +10,7 @@ all:
 install:
 	install -d "$(DESTDIR)$(LIBDIR)" "$(DESTDIR)$(BINDIR)"
 	install -m 0755 zen_tuner.py "$(DESTDIR)$(LIBDIR)/zen_tuner.py"
-	install -m 0644 CHANGELOG.md "$(DESTDIR)$(LIBDIR)/CHANGELOG.md"
+	install -m 0644 pyproject.toml "$(DESTDIR)$(LIBDIR)/pyproject.toml"
 	install -d "$(DESTDIR)$(LIBDIR)/lib" "$(DESTDIR)$(LIBDIR)/runners"
 	install -m 0644 lib/*.py "$(DESTDIR)$(LIBDIR)/lib/"
 	install -m 0644 runners/*.py "$(DESTDIR)$(LIBDIR)/runners/"
