@@ -4,34 +4,9 @@ Turns cores, statistics and SMU metrics into formatted, tone-annotated table cel
 """
 
 from dataclasses import dataclass
-from enum import StrEnum
 
 from lib.models import STRETCH_NOISE_MHZ, CoreSmuMetrics, CoreStats, MceEvent, PhysicalCore
-from lib.ui import BOLD, CYAN, DIM, GREEN, MAGENTA, RED, RESET, WHITE, YELLOW
-
-
-class Tone(StrEnum):
-    """Semantic colour of a log line or table cell; each presenter maps it to its own palette."""
-    DEFAULT = "default"
-    PASS = "pass"
-    FAIL = "fail"
-    WARN = "warn"
-    ACTIVE = "active"
-    HEADER = "header"
-    DISABLED = "disabled"
-    SILVER = "silver"
-
-
-ANSI_TONES: dict[Tone, str] = {
-    Tone.DEFAULT: "",
-    Tone.PASS: GREEN,
-    Tone.FAIL: RED,
-    Tone.WARN: YELLOW,
-    Tone.ACTIVE: CYAN,
-    Tone.HEADER: MAGENTA,
-    Tone.DISABLED: DIM,
-    Tone.SILVER: WHITE,
-}
+from lib.ui import Tone, style_ansi
 
 
 @dataclass(frozen=True)
@@ -88,11 +63,6 @@ def find_column(columns: tuple[Column, ...], header: str) -> tuple[int, Column]:
             return offset, col
         offset += col.width + 1
     raise KeyError(header)
-
-
-def column_offset(columns: tuple[Column, ...], header: str) -> int:
-    """Character offset of a column within a line produced by join_cells."""
-    return find_column(columns, header)[0]
 
 
 def fmt_drop(stretch_mhz: float | None) -> str:
@@ -197,12 +167,6 @@ def basic_core_row(core: PhysicalCore, stats: CoreStats, is_active: bool) -> Cor
     return CoreRow(cells=cells, status_tone=tone, rank_tone=ranked, is_active=is_active)
 
 
-def _ansi(text: str, tone: Tone | None, bold: bool = False) -> str:
-    color = ANSI_TONES.get(tone, "") if tone is not None else ""
-    prefix = (BOLD if bold else "") + color
-    return f"{prefix}{text}{RESET}" if prefix else text
-
-
 def _summary_table(cores: list[PhysicalCore], stats: dict[int, CoreStats], co_offsets: dict[int, int]) -> list[str]:
     inner = [f" {col.fmt(col.header)} " for col in SUMMARY_COLUMNS]
     box_w = len("║".join(inner))
@@ -211,11 +175,11 @@ def _summary_table(cores: list[PhysicalCore], stats: dict[int, CoreStats], co_of
         return left + mid.join("═" * len(cell) for cell in inner) + right
 
     lines = [
-        _ansi(f"╔{'═' * box_w}╗", Tone.ACTIVE, bold=True),
-        _ansi(f"║{'CYCLE SUMMARY RESULTS':^{box_w}}║", Tone.ACTIVE, bold=True),
-        _ansi(rule("╠", "╦", "╣"), Tone.ACTIVE, bold=True),
-        _ansi("║" + "║".join(inner) + "║", Tone.ACTIVE, bold=True),
-        _ansi(rule("╠", "╬", "╣"), Tone.ACTIVE, bold=True),
+        style_ansi(f"╔{'═' * box_w}╗", Tone.ACTIVE, bold=True),
+        style_ansi(f"║{'CYCLE SUMMARY RESULTS':^{box_w}}║", Tone.ACTIVE, bold=True),
+        style_ansi(rule("╠", "╦", "╣"), Tone.ACTIVE, bold=True),
+        style_ansi("║" + "║".join(inner) + "║", Tone.ACTIVE, bold=True),
+        style_ansi(rule("╠", "╬", "╣"), Tone.ACTIVE, bold=True),
     ]
 
     current_ccd = None
@@ -225,7 +189,7 @@ def _summary_table(cores: list[PhysicalCore], stats: dict[int, CoreStats], co_of
         if ccd != current_ccd:
             current_ccd = ccd
             title = f" ── {ccd} " + "─" * max(0, box_w - len(ccd) - 5)
-            lines.append("║" + _ansi(title[:box_w], Tone.HEADER, bold=True) + "║")
+            lines.append("║" + style_ansi(title[:box_w], Tone.HEADER, bold=True) + "║")
 
         summary = st.telemetry
         status, status_tone = core_status(st, final=True)
@@ -250,20 +214,20 @@ def _summary_table(cores: list[PhysicalCore], stats: dict[int, CoreStats], co_of
             text, tone = cells[col.header]
             cell = col.fmt(text)
             if col.header == "Core" and ranked is not None:
-                cell = _ansi(cell[0], ranked, bold=True) + cell[1:]
+                cell = style_ansi(cell[0], ranked, bold=True) + cell[1:]
             elif tone is not None:
-                cell = _ansi(cell, tone, bold=col.header == "Status")
+                cell = style_ansi(cell, tone, bold=col.header == "Status")
             rendered.append(f" {cell} ")
         lines.append("║" + "║".join(rendered) + "║")
 
-    lines.append(_ansi(rule("╚", "╩", "╝"), Tone.ACTIVE, bold=True))
+    lines.append(style_ansi(rule("╚", "╩", "╝"), Tone.ACTIVE, bold=True))
     selected_stats = [stats[c.core_idx] for c in cores]
     totals = (
         f"Passes: {sum(s.passes for s in selected_stats)} | Fails: {sum(s.failures for s in selected_stats)} | "
         f"Iterations: {sum(s.verified_iterations for s in selected_stats)} | "
         f"Duration: {sum(s.total_duration for s in selected_stats) / 60.0:.1f}m"
     )
-    lines.append(_ansi(f"{totals:^{box_w + 2}}", None, bold=True))
+    lines.append(style_ansi(f"{totals:^{box_w + 2}}", None, bold=True))
     return lines
 
 
@@ -271,10 +235,10 @@ def _failures_section(cores: list[PhysicalCore], stats: dict[int, CoreStats]) ->
     failed = [(core, run) for core in cores for run in stats[core.core_idx].failed_runs]
     if not failed:
         return []
-    lines = ["", _ansi(f"Failures ({len(failed)}):", Tone.FAIL, bold=True)]
+    lines = ["", style_ansi(f"Failures ({len(failed)}):", Tone.FAIL, bold=True)]
     for core, run in failed:
         result = run.result
-        lines.append(_ansi(
+        lines.append(style_ansi(
             f"  Core {core.core_idx} - cycle {run.cycle_num}, {run.runner_name}: {result.status}: {result.error_message}",
             Tone.FAIL, bold=True,
         ))
@@ -288,9 +252,9 @@ def _failures_section(cores: list[PhysicalCore], stats: dict[int, CoreStats]) ->
 def _mce_section(mce_events: list[MceEvent]) -> list[str]:
     if not mce_events:
         return []
-    lines = ["", _ansi(f"Hardware errors reported by the kernel during the session ({len(mce_events)}):", Tone.FAIL,
-                       bold=True)]
-    lines.extend(_ansi(f"  {describe_mce(ev)}: {ev.message}", Tone.FAIL) for ev in mce_events)
+    lines = ["", style_ansi(f"Hardware errors reported by the kernel during the session ({len(mce_events)}):",
+                            Tone.FAIL, bold=True)]
+    lines.extend(style_ansi(f"  {describe_mce(ev)}: {ev.message}", Tone.FAIL) for ev in mce_events)
     return lines
 
 

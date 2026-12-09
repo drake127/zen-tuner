@@ -6,8 +6,7 @@ from conftest import CapturingPresenter, make_result, make_sample
 from lib.logbuffer import LogBuffer
 from lib.models import MceEvent, RunStatus
 from lib.presenter import ConsolePresenter, Presenter, SessionInfo
-from lib.ui import Logger
-from lib.views import Tone
+from lib.ui import Logger, Tone
 
 
 def test_runner_event_messages(two_cores):
@@ -29,19 +28,19 @@ def test_runner_event_messages(two_cores):
 def test_telemetry_samples_track_current_run(two_cores):
     presenter = CapturingPresenter(two_cores)
     presenter.on_core_start(1, two_cores[0], "2T")
-    assert presenter.current_stretch_mhz is None
+    assert presenter.ui_state().current_stretch_mhz is None
 
     presenter.on_telemetry_sample(make_sample(4850.0, 4831.0))
     presenter.on_telemetry_sample(make_sample(4850.0, 4450.0))
     presenter.on_telemetry_sample(make_sample(4850.0, 4750.0))
-    assert presenter.current_stretch_mhz == 100.0
+    assert presenter.ui_state().current_stretch_mhz == 100.0
     # Only samples at or above the stretching threshold are logged
     stretch_lines = [text for text in presenter.texts() if "[STRETCH]" in text]
     assert len(stretch_lines) == 2
     assert "Tgt 4850 vs Eff 4450 (-400 MHz / -8.2%)" in stretch_lines[0]
 
     presenter.on_core_start(1, two_cores[1], "2T")
-    assert presenter.current_stretch_mhz is None
+    assert presenter.ui_state().current_stretch_mhz is None
 
 
 def test_core_lifecycle(two_cores):

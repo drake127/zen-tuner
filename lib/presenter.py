@@ -21,8 +21,8 @@ from lib.models import (
     TelemetrySummary,
 )
 from lib.smu import RyzenSmuMonitor
-from lib.ui import RESET, Logger, get_iso_timestamp, strip_ansi
-from lib.views import ANSI_TONES, Tone, ccd_label, describe_mce, render_summary
+from lib.ui import Logger, Tone, get_iso_timestamp, strip_ansi, style_ansi
+from lib.views import ccd_label, describe_mce, render_summary
 
 
 @dataclass(frozen=True)
@@ -88,14 +88,6 @@ class Presenter:
         """Binds the statistics owned by the orchestrator for display."""
         with self._state_lock:
             self.stats = stats
-
-    @property
-    def current_stretch_mhz(self) -> float | None:
-        """Median clock drop of the run in progress, or None before the first loaded sample."""
-        with self._state_lock:
-            samples = list(self.current_samples)
-        summary = TelemetrySummary.from_samples(samples)
-        return summary.stretch_mhz if summary else None
 
     def ui_state(self) -> UiState:
         """Returns a consistent snapshot of session, active run, and per-core stats."""
@@ -214,7 +206,7 @@ class ConsolePresenter(Presenter):
 
     def _emit(self, text: str, tone: Tone = Tone.DEFAULT) -> None:
         super()._emit(text, tone)
-        if sys.stdout.isatty() and ANSI_TONES[tone]:
-            text = f"{ANSI_TONES[tone]}{text}{RESET}"
+        if sys.stdout.isatty():
+            text = style_ansi(text, tone)
         with self._print_lock:
             print(text, flush=True)

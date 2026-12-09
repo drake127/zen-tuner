@@ -6,15 +6,14 @@ import pytest
 
 from conftest import make_metrics, make_result, make_summary
 from lib.models import CoreStats, FailedRun, MceEvent, PhysicalCore, RunStatus
-from lib.ui import strip_ansi
+from lib.ui import Tone, strip_ansi, style_ansi
 from lib.views import (
     LIVE_COLUMNS_NARROW,
     LIVE_COLUMNS_WIDE,
-    Tone,
     basic_core_row,
-    column_offset,
     core_status,
     describe_mce,
+    find_column,
     fmt_drop,
     header_line,
     join_cells,
@@ -65,7 +64,7 @@ def test_header_and_row_share_column_layout(columns):
     line = join_cells(columns, live_core_row(make_metrics(), None, CoreStats(), is_active=False).cells)
     header = header_line(columns)
     assert len(line) == len(header)
-    status_x = column_offset(columns, "Status")
+    status_x, _ = find_column(columns, "Status")
     assert header[status_x:].startswith("Status")
     assert line[status_x:].startswith("IDLE")
 
@@ -146,8 +145,8 @@ def test_summary_table(summary_cores):
     assert "-15" in rows["3"] and "SKIPPED" in rows["3"]
     assert any("── CCD 1" in line for line in lines)
     # Gold and silver stars are coloured independently of the row
-    assert any("\033[1m\033[33m*\033[0m" in line for line in raw)
-    assert any("\033[1m\033[37m*\033[0m" in line for line in raw)
+    assert any(style_ansi("*", Tone.WARN, bold=True) in line for line in raw)
+    assert any(style_ansi("*", Tone.SILVER, bold=True) in line for line in raw)
     table = [line for line in lines if line and line[0] in "╔║╠╚"]
     assert len({len(line) for line in table}) == 1
 

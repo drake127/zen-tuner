@@ -17,7 +17,7 @@ from lib.models import (
     TelemetrySummary,
 )
 from lib.presenter import Presenter
-from lib.views import Tone
+from lib.ui import Tone
 
 
 class RecordingListener:

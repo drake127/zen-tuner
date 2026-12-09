@@ -3,6 +3,7 @@ Terminal utilities for Zen Tuner: session log file, ANSI colour constants, and h
 """
 
 import datetime
+from enum import StrEnum
 import os
 import re
 import threading
@@ -21,6 +22,37 @@ RESET = "\033[0m"
 
 ANSI_ESCAPE_RE = re.compile(r"\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\))")
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+class Tone(StrEnum):
+    """Semantic colour of a log line or table cell; each presenter maps it to its own palette."""
+    DEFAULT = "default"
+    PASS = "pass"
+    FAIL = "fail"
+    WARN = "warn"
+    ACTIVE = "active"
+    HEADER = "header"
+    DISABLED = "disabled"
+    SILVER = "silver"
+
+
+ANSI_TONES: dict[Tone, str] = {
+    Tone.DEFAULT: "",
+    Tone.PASS: GREEN,
+    Tone.FAIL: RED,
+    Tone.WARN: YELLOW,
+    Tone.ACTIVE: CYAN,
+    Tone.HEADER: MAGENTA,
+    Tone.DISABLED: DIM,
+    Tone.SILVER: WHITE,
+}
+
+
+def style_ansi(text: str, tone: Tone | None, bold: bool = False) -> str:
+    """Applies ANSI colour/bold styling for a semantic Tone."""
+    color = ANSI_TONES.get(tone, "") if tone is not None else ""
+    prefix = (BOLD if bold else "") + color
+    return f"{prefix}{text}{RESET}" if prefix else text
 
 
 def strip_ansi(text: str) -> str:

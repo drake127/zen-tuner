@@ -10,8 +10,7 @@ from conftest import make_metrics, make_result, make_sample, make_snapshot
 from lib.models import CoreSmuMetrics, FailedRun, PhysicalCore, RunStatus
 from lib.presenter import SessionInfo
 from lib.tui import CursesPresenter
-from lib.ui import Logger
-from lib.views import Tone
+from lib.ui import Logger, Tone
 
 
 class FakeScreen:

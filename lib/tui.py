@@ -19,14 +19,13 @@ from lib.logbuffer import LogBuffer
 from lib.models import PhysicalCore, SmuSnapshot
 from lib.presenter import Presenter, UiState
 from lib.smu import RyzenSmuMonitor
-from lib.ui import Logger
+from lib.ui import Logger, Tone
 from lib.views import (
     BASIC_COLUMNS,
     LIVE_COLUMNS_NARROW,
     LIVE_COLUMNS_WIDE,
     Column,
     CoreRow,
-    Tone,
     basic_core_row,
     ccd_index,
     find_column,
