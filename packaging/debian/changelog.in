@@ -1,5 +1,0 @@
-zen-tuner (@PROJECT_VERSION@-1) unstable; urgency=medium
-
-  * Release @PROJECT_VERSION@.
-
- -- Emanuel Komínek <drake127@planescape.cz>  @RELEASE_DATE@

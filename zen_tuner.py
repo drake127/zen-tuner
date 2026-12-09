@@ -11,8 +11,8 @@ import curses
 import datetime
 import os
 from pathlib import Path
+import re
 import sys
-import tomllib
 from typing import Any
 
 from lib.events import Engine
@@ -26,12 +26,13 @@ from runners import RUNNER_CLASSES, get_runner
 
 
 def get_version() -> str:
-    """Reads the package version from pyproject.toml next to zen_tuner.py."""
+    """Reads the latest released version from CHANGELOG.md next to zen_tuner.py."""
     try:
-        with open(Path(__file__).resolve().parent / "pyproject.toml", "rb") as f:
-            return str(tomllib.load(f)["project"]["version"])
-    except (OSError, KeyError, tomllib.TOMLDecodeError):
+        text = (Path(__file__).resolve().parent / "CHANGELOG.md").read_text(encoding="utf-8")
+    except OSError:
         return "unknown"
+    match = re.search(r"^##\s+\[(\d+\.\d+\.\d+[^\]]*)\]", text, re.MULTILINE)
+    return match.group(1) if match else "unknown"
 
 
 def default_log_dir() -> str:
