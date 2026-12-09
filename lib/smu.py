@@ -79,95 +79,62 @@ class SmuTableOffsets:
 
 
 # Mappings derived from community hardware research (ZenStates-Core by irusanov, ryzen_smu by leogx9r)
-# Each architecture/version explicitly defines its package limits and core metric indices.
-_ZEN3_V2_OFFSETS = SmuTableOffsets(
-    core_power=172,
-    core_voltage=188,
-    core_temp=204,
-    core_fit=220,
-    core_iddmax=236,
-    core_freq=252,
-    core_freq_eff=268,
-    core_c0=284,
-    core_cc1=300,
-    core_cc6=316,
-    socket_power=29,
-    ppt_limit=0,
-    ppt_value=1,
-    tdc_limit=2,
-    tdc_value=3,
-    thm_limit=4,
-    thm_value=5,
-    edc_limit=8,
-    edc_value=15,
-    soc_voltage=45,
-    vddp_voltage=137,
-    vddg_ccd_voltage=139,
-    vddg_iod_voltage=138,
-    co_margin_op=MP1_ZEN3_GET_DLDO_PSM_MARGIN,
-)
+def _pm_table_offsets(
+    core_base: int,
+    *,
+    has_fit: bool = True,
+    edc_limit: int | None = 8,
+    edc_value: int | None = 15,
+    soc_voltage: int | None = 45,
+    vddp_voltage: int | None = None,
+    vddg_ccd_voltage: int | None = None,
+    vddg_iod_voltage: int | None = None,
+    co_margin_op: int | None = None,
+) -> SmuTableOffsets:
+    """
+    Builds SmuTableOffsets from the starting float index of the per-core block.
+    Supported Zen 1-3 tables share the package header (PPT 0/1, TDC 2/3, THM 4/5, Socket Power 29) and lay out
+    per-core arrays in consecutive PM_TABLE_CORE_SLOTS (16-float) strides:
+    power, voltage, temp, [fit, iddmax,] freq, freq_eff, c0, cc1, cc6.
+    """
+    stride = PM_TABLE_CORE_SLOTS
+    freq_base = core_base + (5 if has_fit else 3) * stride
+    return SmuTableOffsets(
+        core_power=core_base,
+        core_voltage=core_base + stride,
+        core_temp=core_base + 2 * stride,
+        core_fit=core_base + 3 * stride if has_fit else None,
+        core_iddmax=core_base + 4 * stride if has_fit else None,
+        core_freq=freq_base,
+        core_freq_eff=freq_base + stride,
+        core_c0=freq_base + 2 * stride,
+        core_cc1=freq_base + 3 * stride,
+        core_cc6=freq_base + 4 * stride,
+        socket_power=29, ppt_limit=0, ppt_value=1, tdc_limit=2, tdc_value=3, thm_limit=4, thm_value=5,
+        edc_limit=edc_limit, edc_value=edc_value,
+        soc_voltage=soc_voltage, vddp_voltage=vddp_voltage,
+        vddg_ccd_voltage=vddg_ccd_voltage, vddg_iod_voltage=vddg_iod_voltage,
+        co_margin_op=co_margin_op,
+    )
 
-_ZEN2_OFFSETS = SmuTableOffsets(
-    core_power=147,
-    core_voltage=163,
-    core_temp=179,
-    core_fit=195,
-    core_iddmax=211,
-    core_freq=227,
-    core_freq_eff=243,
-    core_c0=259,
-    core_cc1=275,
-    core_cc6=291,
-    socket_power=29,
-    ppt_limit=0,
-    ppt_value=1,
-    tdc_limit=2,
-    tdc_value=3,
-    thm_limit=4,
-    thm_value=5,
-    edc_limit=8,
-    edc_value=15,
-    soc_voltage=45,
-    vddp_voltage=125,
-    vddg_ccd_voltage=None,
-    vddg_iod_voltage=126,
-)
 
-_ZEN1_OFFSETS = SmuTableOffsets(
-    core_power=115,
-    core_voltage=131,
-    core_temp=147,
-    core_freq=163,
-    core_freq_eff=179,
-    core_c0=195,
-    core_cc1=211,
-    core_cc6=227,
-    socket_power=29,
-    ppt_limit=0,
-    ppt_value=1,
-    tdc_limit=2,
-    tdc_value=3,
-    thm_limit=4,
-    thm_value=5,
-    edc_limit=None,
-    edc_value=None,
-    soc_voltage=26,
-    vddp_voltage=17,
-    vddg_ccd_voltage=None,
-    vddg_iod_voltage=None,
+_ZEN1_OFFSETS = _pm_table_offsets(
+    core_base=115, has_fit=False, edc_limit=None, edc_value=None, soc_voltage=26, vddp_voltage=17,
 )
 
 OFFSETS_MAP: dict[int, SmuTableOffsets] = {
-    # Zen 3 (Vermeer AGESA v1 - 0x380804): per-core block shifted by -3 floats vs AGESA v2
-    PM_VER_ZEN3_VERMEER_1: replace(
-        _ZEN3_V2_OFFSETS,
-        core_power=169, core_voltage=185, core_temp=201, core_fit=217, core_iddmax=233,
-        core_freq=249, core_freq_eff=265, core_c0=281, core_cc1=297, core_cc6=313,
+    # Zen 3 (Vermeer AGESA v1 - 0x380804; per-core block shifted by -3 floats vs AGESA v2)
+    PM_VER_ZEN3_VERMEER_1: _pm_table_offsets(
+        169, vddp_voltage=137, vddg_ccd_voltage=139, vddg_iod_voltage=138,
+        co_margin_op=MP1_ZEN3_GET_DLDO_PSM_MARGIN,
     ),
     # Zen 3 (Vermeer AGESA v2 - 0x380805)
-    PM_VER_ZEN3_VERMEER_2: _ZEN3_V2_OFFSETS,
+    PM_VER_ZEN3_VERMEER_2: _pm_table_offsets(
+        172, vddp_voltage=137, vddg_ccd_voltage=139, vddg_iod_voltage=138,
+        co_margin_op=MP1_ZEN3_GET_DLDO_PSM_MARGIN,
+    ),
     # Zen 2 (Matisse 0x240803)
-    PM_VER_ZEN2_MATISSE: _ZEN2_OFFSETS,
+    PM_VER_ZEN2_MATISSE: _pm_table_offsets(147, vddp_voltage=125, vddg_iod_voltage=126),
     # Zen 1 / Zen+ (Summit Ridge / Pinnacle Ridge)
     PM_VER_ZEN1_GENERIC: _ZEN1_OFFSETS,
     PM_VER_ZEN1_PLUS: replace(_ZEN1_OFFSETS, soc_voltage=24, vddp_voltage=15),
