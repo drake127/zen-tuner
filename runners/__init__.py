@@ -1,34 +1,19 @@
 """
-Pluggable stress runner engine registry and exports.
+Pluggable stress runner engine registry.
 """
 
-from .base import Engine, RunContext, RunnerUnavailableError, StressRunner, parse_duration
-from .prime95 import FFT_PRESETS, FFTConfig, Prime95Runner, build_fft_config
-from .y_cruncher import ALGORITHM_PRESETS, YCruncherRunner
+from typing import Any
 
-RUNNER_CLASSES: dict[str, type[StressRunner]] = {cls.name: cls for cls in (Prime95Runner, YCruncherRunner)}
+from .base import StressRunner
+from .prime95 import Prime95Runner
+from .y_cruncher import YCruncherRunner
+
+RUNNER_CLASSES: dict[str, type[StressRunner[Any]]] = {cls.name: cls for cls in (Prime95Runner, YCruncherRunner)}
 
 
-def get_runner(name: str, **kwargs) -> StressRunner:
+def get_runner(name: str, **kwargs: Any) -> StressRunner[Any]:
     """Instantiates a stress runner by its identifier name."""
     try:
         return RUNNER_CLASSES[name.lower()](**kwargs)
     except KeyError:
         raise ValueError(f"Unknown runner '{name}'. Available: {list(RUNNER_CLASSES)}") from None
-
-
-__all__ = [
-    "ALGORITHM_PRESETS",
-    "FFT_PRESETS",
-    "RUNNER_CLASSES",
-    "Engine",
-    "FFTConfig",
-    "Prime95Runner",
-    "RunContext",
-    "RunnerUnavailableError",
-    "StressRunner",
-    "YCruncherRunner",
-    "build_fft_config",
-    "get_runner",
-    "parse_duration",
-]

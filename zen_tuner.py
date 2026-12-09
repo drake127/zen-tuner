@@ -13,13 +13,14 @@ import os
 import sys
 from typing import Any
 
+from lib.events import Engine
 from lib.orchestrator import HYPERTHREADING_MODES, ZenTunerOrchestrator
 from lib.presenter import ConsolePresenter
 from lib.smu import RyzenSmuMonitor
 from lib.topology import TopologyError, discover_topology, parse_core_selection
 from lib.tui import CursesPresenter
 from lib.ui import Logger
-from runners import RUNNER_CLASSES, Engine, get_runner
+from runners import RUNNER_CLASSES, get_runner
 
 
 def positive_int(value: str) -> int:
