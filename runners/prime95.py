@@ -49,6 +49,7 @@ FFT_PRESET_OVERRIDES: dict[tuple[str, str], FFTConfig] = {
 RANGE_PATTERN = re.compile(r"^(\d+)[kK]?\s*-\s*(\d+)[kK]?$")
 
 # FFT lengths are printed in K when divisible by 1024 ("5K", "36K"), otherwise as element counts ("4608").
+START_PATTERN = re.compile(r"\bTest\s+\d+\b.*?\bFFT length\s+(\d+[kKmM]?)\b", re.IGNORECASE)
 PASSED_PATTERN = re.compile(
     r"Self-test\s+(\d+[kKmM]?)(?:\s*\(thread\s+(\d+)\s+of\s+(\d+)\))?\s+passed!",
     re.IGNORECASE,
@@ -174,32 +175,43 @@ class Prime95OutputParser(OutputParser):
         if summary and int(summary.group(1)) > 0:
             self.add_error(summary.group(0))
 
+    def _threads_synced(self) -> bool:
+        return not self._thread_passes or all(v == self._steps_passed for v in self._thread_passes.values())
+
+    def _complete_wrapped_pass(self, size_k: float) -> None:
+        if self._largest_in_pass is not None and size_k <= self._largest_in_pass:
+            # The previous pass wrapped below max_fft (Prime95 has no FFT length equal to max_fft).
+            self.completed_iterations += 1
+            self._largest_in_pass = None
+
     def feed(self, line: str) -> None:
         self._check_errors(line)
         m = PASSED_PATTERN.search(line)
-        if not m:
-            return
-        fft_name, thread_idx = m.group(1), m.group(2)
-        if thread_idx is not None:
-            self._thread_passes[int(thread_idx)] = self._thread_passes.get(int(thread_idx), 0) + 1
-            steps = min(self._thread_passes.get(t, 0) for t in range(1, int(m.group(3)) + 1))
-            if steps <= self._steps_passed:
-                return
-            self._steps_passed = steps
-        else:
-            self._steps_passed += 1
+        if m:
+            fft_name, thread_idx = m.group(1), m.group(2)
+            if thread_idx is not None:
+                self._thread_passes[int(thread_idx)] = self._thread_passes.get(int(thread_idx), 0) + 1
+                steps = min(self._thread_passes.get(t, 0) for t in range(1, int(m.group(3)) + 1))
+                if steps <= self._steps_passed:
+                    return
+                self._steps_passed = steps
+            else:
+                self._steps_passed += 1
 
-        size_k = parse_fft_size_k(fft_name)
-        if self.fft.min_fft == self.fft.max_fft:
-            completes = True
-        else:
-            if self._largest_in_pass is not None and size_k < self._largest_in_pass:
-                # The previous pass ended below max_fft (Prime95 has no FFT length equal to max_fft).
-                self.completed_iterations += 1
-                self._largest_in_pass = None
-            completes = size_k >= self.fft.max_fft
-            self._largest_in_pass = None if completes else max(self._largest_in_pass or 0.0, size_k)
-        self.step_verified(f"FFT {format_fft_size(fft_name)}", completes)
+            size_k = parse_fft_size_k(fft_name)
+            if self.fft.min_fft == self.fft.max_fft:
+                completes = True
+            else:
+                self._complete_wrapped_pass(size_k)
+                completes = size_k >= self.fft.max_fft
+                self._largest_in_pass = None if completes else max(self._largest_in_pass or 0.0, size_k)
+            self.step_verified(f"FFT {format_fft_size(fft_name)}", completes)
+            return
+
+        if self.fft.min_fft < self.fft.max_fft and self._threads_synced():
+            start_match = START_PATTERN.search(line)
+            if start_match:
+                self._complete_wrapped_pass(parse_fft_size_k(start_match.group(1)))
 
     def poll(self) -> None:
         if self._results_file is None:
